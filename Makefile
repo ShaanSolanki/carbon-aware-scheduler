@@ -13,7 +13,8 @@
 # built-in defaults instead of the operator's configuration.
 COMPOSE = docker compose -f deploy/docker-compose.yml --project-directory .
 
-.PHONY: install check lint fmt types test cov up down logs ps migrate downgrade bench clean
+.PHONY: install check lint fmt types test cov up down logs ps migrate downgrade \
+        migrate-roundtrip bench clean
 
 ## install — create the 3.11 venv and sync locked dependencies
 install:
@@ -64,6 +65,15 @@ migrate:
 
 downgrade:
 	uv run alembic downgrade -1
+
+## migrate-roundtrip — prove the schema can be torn down and rebuilt (T0.4 DoD).
+## Lives here rather than in pytest because it drops every table, which would
+## destroy the schema the rest of the suite runs against. CI calls it directly.
+## DESTRUCTIVE: wipes the database it points at.
+migrate-roundtrip:
+	uv run alembic upgrade head
+	uv run alembic downgrade base
+	uv run alembic upgrade head
 
 ## bench — solver performance benchmark; result is committed evidence (T3.8)
 bench:
