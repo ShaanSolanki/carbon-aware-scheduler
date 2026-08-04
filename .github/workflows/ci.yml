@@ -1,0 +1,148 @@
+# CI (T0.6).
+#
+# Runs the *identical* `make check` target used locally, so there is no
+# "works on my machine" gap (CONVENTIONS §1). Postgres/TimescaleDB and Redis come
+# from service containers pinned to the same versions as deploy/docker-compose.yml
+# (DECISIONS D-009), and the Postgres host port is 5433 to match the local
+# default (D-010) — so no CI-only configuration is needed.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # A newer push supersedes an in-flight run on the same ref.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: python — gates + tests
+    runs-on: ubuntu-latest
+
+    services:
+      db:
+        image: timescale/timescaledb:2.17.2-pg15
+        env:
+          POSTGRES_USER: cas
+          # Matches the .env.example default so no CI-specific config is needed.
+          # Not a secret: this container is created and destroyed inside one CI
+          # run, is reachable only from that runner, and holds nothing but test
+          # fixtures. A real credential would come from a repository secret.
+          POSTGRES_PASSWORD: cas_dev_password # pragma: allowlist secret
+          POSTGRES_DB: cas
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -q -U cas -d cas"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+
+    env:
+      # Turns a skipped integration test into a failure. Locally these skip so
+      # `make check` stays runnable without Docker; in CI the infra is present,
+      # so a skip would mean something is wrong and must not read as green.
+      CAS_REQUIRE_INFRA: "1"
+      CAS_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python 3.11
+        # Pinned in .python-version and pyproject; the synopsis declares 3.11 and
+        # the thesis must match what actually ran.
+        run: uv python install 3.11
+
+      - name: Sync dependencies
+        run: uv sync --all-groups --frozen
+
+      - name: Apply migrations
+        run: make migrate
+
+      - name: Gates — ruff, ruff format, mypy --strict, pytest
+        run: make check
+
+      - name: Schema round-trip (T0.4 DoD)
+        # Separate step because it drops every table, which would destroy the
+        # schema `make check` runs against. Last, for that reason.
+        run: make migrate-roundtrip
+
+      - name: Coverage
+        run: make cov
+
+      - name: Upload coverage report
+        # Kept as a build artifact rather than sent to a third-party service: the
+        # repository is private client work (D-008), and shipping it out would
+        # need a token and put the code's shape in someone else's system.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+          if-no-files-found: error
+          retention-days: 14
+
+  web:
+    name: web — build + typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is there a dashboard yet?
+        id: probe
+        # `web/` is scaffolded in Phase 5 (T5.4). Until then this job reports a
+        # neutral pass rather than failing on a missing directory — a red CI that
+        # everyone learns to ignore is worse than no check at all.
+        run: |
+          if [ -f web/package.json ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::web/ not scaffolded yet (arrives with T5.4) — skipping"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.probe.outputs.present == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        if: steps.probe.outputs.present == 'true'
+        working-directory: web
+        run: npm ci
+
+      - name: Typecheck
+        if: steps.probe.outputs.present == 'true'
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Build
+        if: steps.probe.outputs.present == 'true'
+        working-directory: web
+        run: npm run build

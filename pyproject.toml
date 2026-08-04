@@ -124,3 +124,8 @@ branch = true
 
 [tool.coverage.report]
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "@overload"]
+# CONVENTIONS §5, overall floor. Enforced from the first commit that has coverage
+# rather than added later: a threshold introduced after the fact gets set to
+# whatever the number already is, which measures nothing.
+fail_under = 70
+show_missing = true

@@ -42,9 +42,15 @@ types:
 test:
 	uv run pytest -m "not integration and not e2e"
 
-## cov — coverage gates per CONVENTIONS §5 (≥85% on schedule/ + attribution/)
+## cov — coverage gates per CONVENTIONS §5.
+## Overall floor (70%) comes from pyproject. The two modules whose correctness the
+## thesis actually claims are held to 85% separately, because coverage.py has no
+## per-module threshold and a single global number would let them rot behind a
+## well-tested rest-of-codebase.
 cov:
 	uv run pytest --cov --cov-report=term-missing --cov-report=xml
+	uv run coverage report --include="src/cas/schedule/*" --fail-under=85
+	uv run coverage report --include="src/cas/attribution/*" --fail-under=85
 
 ## up — bring up Postgres/TimescaleDB + Redis (T0.3)
 up:
