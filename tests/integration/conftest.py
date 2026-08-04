@@ -13,7 +13,12 @@ from collections.abc import AsyncIterator
 
 import pytest
 import redis.asyncio as aioredis
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from cas.core.settings import Settings, load_settings
 
@@ -54,6 +59,20 @@ async def pg_engine(settings: Settings) -> AsyncIterator[AsyncEngine]:
         yield engine
     finally:
         await engine.dispose()
+
+
+@pytest.fixture
+async def session(pg_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """An ORM session that always rolls back.
+
+    Every test gets a clean database without a truncate step, and nothing a test
+    writes can leak into the next one. Rollback also sidesteps the append-only
+    trigger on `job_events`, which would refuse a DELETE-based cleanup.
+    """
+    factory = async_sessionmaker(pg_engine, expire_on_commit=False)
+    async with factory() as db, db.begin() as transaction:
+        yield db
+        await transaction.rollback()
 
 
 @pytest.fixture
