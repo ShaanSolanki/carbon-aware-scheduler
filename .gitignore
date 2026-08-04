@@ -1,0 +1,44 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+coverage.xml
+htmlcov/
+
+# Secrets — never committed (CONVENTIONS §4)
+.env
+.env.local
+*.pem
+*.key
+
+# Model artifacts are large and regenerable from a seed (ARCHITECTURE §12)
+*.pkl
+*.joblib
+*.txt.model
+artifacts/models/
+
+# Node (web/, Phase 5)
+node_modules/
+web/dist/
+.vite/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/settings.json
+
+# ---------------------------------------------------------------------------
+# Deliberately NOT ignored: eval/reports/** is committed evidence.
+# Every number in the thesis must trace to a committed, seeded run
+# (CONVENTIONS §10.1, ARCHITECTURE §12). Figures and result JSON belong in git.
+# ---------------------------------------------------------------------------
+!eval/reports/
+!eval/reports/**

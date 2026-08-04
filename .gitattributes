@@ -1,0 +1,21 @@
+# Normalise line endings to LF in the repository and in the working tree.
+#
+# The build machine is Windows, CI is Linux, and the client will run this on
+# their own machine. Without this, git rewrites endings on checkout while the
+# mixed-line-ending pre-commit hook rewrites them back to LF, so every file
+# looks modified forever and diffs become unreadable.
+* text=auto eol=lf
+
+# Binary — never touch, never diff as text.
+*.png binary
+*.jpg binary
+*.pdf binary
+*.pkl binary
+*.joblib binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+
+# Generated lockfiles: keep them in the repo but out of code review diffs.
+uv.lock linguist-generated=true
+web/package-lock.json linguist-generated=true

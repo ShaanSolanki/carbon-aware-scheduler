@@ -1,0 +1,46 @@
+# Pre-commit runs a fast subset of the gate. `make check` remains the real gate
+# (CONVENTIONS §1) — this exists to stop obvious breakage reaching a commit.
+# Never bypass with --no-verify (CONVENTIONS §8).
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    # Keep in step with the ruff version resolved in uv.lock. If the hook and
+    # the lockfile disagree, pre-commit and `make check` can reach different
+    # verdicts on the same file.
+    rev: v0.16.1
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=2048]
+      - id: check-merge-conflict
+      - id: check-toml
+      - id: check-yaml
+        # Helm templates are Go-templated YAML and are not valid YAML on their own.
+        exclude: ^deploy/helm/templates/
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+  # CONVENTIONS §4: never a key in code, a test, a fixture, or a commit.
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: [--baseline, .secrets.baseline]
+
+  - repo: local
+    hooks:
+      # Run mypy from the project venv rather than pre-commit's isolated env, so
+      # it sees the same resolved dependencies that `make check` does.
+      - id: mypy
+        name: mypy (strict, src/)
+        entry: uv run mypy src
+        language: system
+        types: [python]
+        pass_filenames: false

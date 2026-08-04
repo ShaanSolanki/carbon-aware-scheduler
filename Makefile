@@ -1,0 +1,69 @@
+# Carbon-Aware Compute Scheduler — task runner.
+#
+# `make check` is the gate. CI runs the identical target, so there is no
+# "works locally" gap (CONVENTIONS §1).
+#
+# Recipes are deliberately one command per line: GNU make runs each line in its
+# own shell and stops at the first failure, which is the behaviour we want, and
+# it keeps the file working under both cmd.exe (Windows) and sh (Linux/CI).
+
+COMPOSE = docker compose -f deploy/docker-compose.yml
+
+.PHONY: install check lint fmt types test cov up down logs ps migrate downgrade bench clean
+
+## install — create the 3.11 venv and sync locked dependencies
+install:
+	uv sync --all-groups
+
+## check — THE GATE. All four must pass before any commit (CONVENTIONS §1).
+check:
+	uv run ruff check .
+	uv run ruff format --check .
+	uv run mypy src
+	uv run pytest
+
+lint:
+	uv run ruff check .
+
+## fmt — the only sanctioned way to format; never hand-format
+fmt:
+	uv run ruff format .
+	uv run ruff check --fix .
+
+types:
+	uv run mypy src
+
+## test — unit + property only; integration/e2e need infra up
+test:
+	uv run pytest -m "not integration and not e2e"
+
+## cov — coverage gates per CONVENTIONS §5 (≥85% on schedule/ + attribution/)
+cov:
+	uv run pytest --cov --cov-report=term-missing --cov-report=xml
+
+## up — bring up Postgres/TimescaleDB + Redis (T0.3)
+up:
+	$(COMPOSE) --profile infra up -d
+
+down:
+	$(COMPOSE) --profile infra down
+
+logs:
+	$(COMPOSE) logs -f --tail=100
+
+ps:
+	$(COMPOSE) ps
+
+## migrate — apply all migrations to head (T0.4)
+migrate:
+	uv run alembic upgrade head
+
+downgrade:
+	uv run alembic downgrade -1
+
+## bench — solver performance benchmark; result is committed evidence (T3.8)
+bench:
+	uv run python -m cas.schedule.bench --jobs 500 --out eval/reports/bench/solver.json
+
+clean:
+	uv run python -c "import shutil,pathlib; [shutil.rmtree(p, ignore_errors=True) for p in pathlib.Path('.').rglob('__pycache__')]"
