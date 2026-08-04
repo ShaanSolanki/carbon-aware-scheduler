@@ -78,7 +78,10 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF", "ANN", "ASYNC"]
+# DTZ is an addition to the set named in the task prompt: it flags naive
+# datetime construction and bare datetime.now(), which is precisely the rule
+# ARCHITECTURE §4 depends on. Enforcing it mechanically beats relying on review.
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF", "ANN", "ASYNC", "DTZ"]
 
 [tool.ruff.lint.per-file-ignores]
 # CONVENTIONS §2: "Tests may be looser but still typed at boundaries."

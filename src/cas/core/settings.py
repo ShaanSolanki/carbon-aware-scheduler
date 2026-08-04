@@ -1,0 +1,305 @@
+"""Configuration (CONVENTIONS §4).
+
+Twelve-factor: everything comes from the environment, nothing is hardcoded in
+logic, and every knob has a documented default in `.env.example`. Nested
+sections use a double-underscore delimiter, so `CAS_GUARD__K=2.0` sets
+`Settings.guard.k`.
+
+Validation is deliberately strict and happens at **startup**, via
+`load_settings()`, which converts pydantic's `ValidationError` into a
+`ConfigError`. A misconfigured service must refuse to boot rather than run
+half-working — a scheduler that comes up with a guard interval longer than its
+solver interval would appear healthy while quietly being unable to protect a
+deadline.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import quote_plus
+
+from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from cas.core.errors import ConfigError
+
+# Values arriving from the environment are strings; these helpers turn the
+# operator-friendly comma-separated forms documented in .env.example into typed
+# values. JSON would also work but is hostile to hand-edit in a .env file.
+
+
+def _as_str_list(value: object) -> object:
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    return value
+
+
+def _as_float_list(value: object) -> object:
+    if isinstance(value, str):
+        return [float(item) for item in value.split(",") if item.strip()]
+    return value
+
+
+def _as_pair_map(value: object) -> object:
+    """Parse `UK:uk_nationalgrid,IN:electricitymaps` into a mapping."""
+    if isinstance(value, str):
+        pairs: dict[str, str] = {}
+        for chunk in value.split(","):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            if ":" not in chunk:
+                raise ValueError(f"expected 'region:source' pairs, got {chunk!r}")
+            region, source = chunk.split(":", 1)
+            pairs[region.strip()] = source.strip()
+        return pairs
+    return value
+
+
+class DatabaseSettings(BaseModel):
+    """Postgres 15 + TimescaleDB (ARCHITECTURE §5)."""
+
+    host: str = "localhost"
+    port: int = Field(default=5432, ge=1, le=65535)
+    user: str = "cas"
+    password: SecretStr = SecretStr("cas_dev_password")
+    name: str = "cas"
+    pool_size: int = Field(default=10, ge=1)
+    max_overflow: int = Field(default=5, ge=0)
+    connect_timeout_s: int = Field(default=5, ge=1)
+
+    def _netloc(self) -> str:
+        # Credentials are percent-encoded: an unescaped '@' or '/' in a password
+        # silently produces a URL that points somewhere else entirely.
+        user = quote_plus(self.user)
+        password = quote_plus(self.password.get_secret_value())
+        return f"{user}:{password}@{self.host}:{self.port}/{self.name}"
+
+    @property
+    def async_dsn(self) -> str:
+        """asyncpg DSN — the application path."""
+        return f"postgresql+asyncpg://{self._netloc()}"
+
+    @property
+    def sync_dsn(self) -> str:
+        """psycopg DSN — alembic migrations, which run synchronously."""
+        return f"postgresql+psycopg://{self._netloc()}"
+
+
+class RedisSettings(BaseModel):
+    """Scheduler tick lock and dashboard pub/sub (ARCHITECTURE §6, §10)."""
+
+    host: str = "localhost"
+    port: int = Field(default=6379, ge=1, le=65535)
+    db: int = Field(default=0, ge=0)
+    lock_ttl_s: int = Field(default=60, ge=1)
+
+    @property
+    def url(self) -> str:
+        return f"redis://{self.host}:{self.port}/{self.db}"
+
+
+class SourcesSettings(BaseModel):
+    """Carbon and weather acquisition (ARCHITECTURE §3)."""
+
+    regions: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["UK"])
+    region_source_map: Annotated[dict[str, str], NoDecode] = Field(
+        default_factory=lambda: {"UK": "uk_nationalgrid"}
+    )
+    collect_interval_s: int = Field(default=1800, ge=60)
+    http_timeout_s: int = Field(default=20, ge=1)
+    max_retries: int = Field(default=4, ge=0)
+    breaker_fail_threshold: int = Field(default=5, ge=1)
+    breaker_cooldown_s: int = Field(default=300, ge=1)
+    cache_ttl_s: int = Field(default=5400, ge=0)
+
+    # Optional and never a hard dependency (blockers B8, B9).
+    eia_api_key: SecretStr | None = None
+    electricitymaps_api_key: SecretStr | None = None
+
+    _split_regions = field_validator("regions", mode="before")(_as_str_list)
+    _split_map = field_validator("region_source_map", mode="before")(_as_pair_map)
+
+    @field_validator("regions")
+    @classmethod
+    def _regions_not_empty(cls, value: list[str]) -> list[str]:
+        if not value:
+            raise ValueError("at least one region must be configured")
+        return value
+
+
+class ForecastSettings(BaseModel):
+    """M2 forecasting (ARCHITECTURE §7, ROADMAP Phase 2)."""
+
+    horizon_h: int = Field(default=48, ge=1, le=168)
+    quantiles: Annotated[list[float], NoDecode] = Field(default_factory=lambda: [0.1, 0.5, 0.9])
+    model_dir: Path = Path("artifacts/models")
+    cache_ttl_s: int = Field(default=900, ge=0)
+    seed: int = 42
+
+    _split_quantiles = field_validator("quantiles", mode="before")(_as_float_list)
+
+    @field_validator("quantiles")
+    @classmethod
+    def _validate_quantiles(cls, value: list[float]) -> list[float]:
+        if len(value) < 3:
+            raise ValueError("need at least a lower, median and upper quantile")
+        if any(not 0.0 < q < 1.0 for q in value):
+            raise ValueError(f"quantiles must lie strictly within (0, 1), got {value}")
+        if value != sorted(value) or len(set(value)) != len(value):
+            raise ValueError(f"quantiles must be strictly increasing, got {value}")
+        if 0.5 not in value:
+            # The median is the point forecast the scheduler optimises against.
+            raise ValueError(f"quantiles must include the median 0.5, got {value}")
+        return value
+
+    @property
+    def lower_quantile(self) -> float:
+        return self.quantiles[0]
+
+    @property
+    def upper_quantile(self) -> float:
+        return self.quantiles[-1]
+
+
+class SchedulerSettings(BaseModel):
+    """M4 optimisation engine (ARCHITECTURE §6)."""
+
+    interval_s: int = Field(default=300, ge=10)
+    slot_minutes: int = Field(default=60, ge=1)
+    solver_time_limit_s: float = Field(default=5.0, gt=0)
+    capacity_cores: int = Field(default=64, ge=1)
+    capacity_mem_gb: int = Field(default=256, ge=1)
+    enable_multi_region: bool = False
+
+
+class GuardSettings(BaseModel):
+    """M5 Deadline Safety Guard (ARCHITECTURE §7).
+
+    Every value here is reported in the thesis: the margin is a documented
+    parameter of the deadline guarantee, not an implementation detail.
+    """
+
+    interval_s: int = Field(default=60, ge=1)
+    k: float = Field(default=1.5, ge=0)
+    min_margin_min: int = Field(default=15, ge=0)
+    max_margin_h: float = Field(default=4.0, gt=0)
+
+    @model_validator(mode="after")
+    def _margins_ordered(self) -> GuardSettings:
+        if self.min_margin_min / 60.0 > self.max_margin_h:
+            raise ValueError(
+                f"min_margin_min ({self.min_margin_min}m) exceeds "
+                f"max_margin_h ({self.max_margin_h}h); the clamp would be inverted"
+            )
+        return self
+
+
+class EnergySettings(BaseModel):
+    """Energy model coefficients (ARCHITECTURE §8).
+
+    These are **estimates**, not measurements. Each one is a stated thesis
+    assumption carrying a sensitivity analysis (T6.5).
+    """
+
+    w_per_core: float = Field(default=15.0, gt=0)
+    w_per_gb: float = Field(default=3.0, gt=0)
+    base_w: float = Field(default=50.0, ge=0)
+    pue: float = Field(default=1.2, ge=1.0)
+
+
+class ApiSettings(BaseModel):
+    """HTTP surface (ARCHITECTURE §10)."""
+
+    # Binds all interfaces because the service runs in a container; exposure is
+    # controlled by the compose/k8s network, not by the bind address.
+    host: str = "0.0.0.0"
+    port: int = Field(default=8000, ge=1, le=65535)
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:5173"]
+    )
+
+    _split_origins = field_validator("cors_origins", mode="before")(_as_str_list)
+
+
+class Settings(BaseSettings):
+    """Root configuration object. Construct via `load_settings()`."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="CAS_",
+        env_nested_delimiter="__",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        validate_default=True,
+    )
+
+    env: Literal["dev", "test", "prod"] = "dev"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    db: DatabaseSettings = Field(default_factory=DatabaseSettings)
+    redis: RedisSettings = Field(default_factory=RedisSettings)
+    sources: SourcesSettings = Field(default_factory=SourcesSettings)
+    forecast: ForecastSettings = Field(default_factory=ForecastSettings)
+    scheduler: SchedulerSettings = Field(default_factory=SchedulerSettings)
+    guard: GuardSettings = Field(default_factory=GuardSettings)
+    energy: EnergySettings = Field(default_factory=EnergySettings)
+    api: ApiSettings = Field(default_factory=ApiSettings)
+
+    @property
+    def is_prod(self) -> bool:
+        return self.env == "prod"
+
+    @model_validator(mode="after")
+    def _every_region_has_a_source(self) -> Settings:
+        missing = [r for r in self.sources.regions if r not in self.sources.region_source_map]
+        if missing:
+            raise ValueError(
+                f"regions {missing} have no entry in region_source_map "
+                f"({self.sources.region_source_map}); every collected region needs a source"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _guard_ticks_faster_than_solver(self) -> Settings:
+        # The guard exists to act *between* solver ticks. If it ran no more
+        # often than the solver it could not, and the deadline guarantee would
+        # quietly depend on the solver being healthy — exactly what
+        # ARCHITECTURE §7 forbids.
+        if self.guard.interval_s >= self.scheduler.interval_s:
+            raise ValueError(
+                f"guard.interval_s ({self.guard.interval_s}s) must be shorter than "
+                f"scheduler.interval_s ({self.scheduler.interval_s}s): the Safety Guard "
+                "has to be able to act between solver ticks (ARCHITECTURE §7)"
+            )
+        return self
+
+
+def load_settings(**overrides: object) -> Settings:
+    """Build `Settings`, raising `ConfigError` on anything invalid.
+
+    Overrides are for tests and for the CLI; production reads the environment.
+    """
+    try:
+        return Settings(**overrides)  # type: ignore[arg-type]  # kwargs are validated by pydantic
+    except ValidationError as exc:
+        raise ConfigError(
+            "invalid configuration; see context for the offending fields",
+            errors=[
+                {"field": ".".join(str(p) for p in e["loc"]), "problem": e["msg"]}
+                for e in exc.errors()
+            ],
+        ) from exc
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Process-wide settings, loaded once.
+
+    Cached so that configuration is read at startup and cannot drift mid-run.
+    Tests that need a different configuration call `load_settings()` directly,
+    or `get_settings.cache_clear()`.
+    """
+    return load_settings()
