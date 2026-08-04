@@ -62,7 +62,9 @@ class DatabaseSettings(BaseModel):
     """Postgres 15 + TimescaleDB (ARCHITECTURE §5)."""
 
     host: str = "localhost"
-    port: int = Field(default=5432, ge=1, le=65535)
+    # 5433 mirrors the compose host-side mapping, which deliberately avoids the
+    # 5432 a native Postgres install would already own (DECISIONS D-010).
+    port: int = Field(default=5433, ge=1, le=65535)
     user: str = "cas"
     password: SecretStr = SecretStr("cas_dev_password")
     name: str = "cas"

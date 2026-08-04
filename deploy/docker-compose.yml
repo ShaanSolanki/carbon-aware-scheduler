@@ -1,0 +1,77 @@
+# Development infrastructure (T0.3).
+#
+# `make up` brings this up and is meant to be the ONLY setup step a third party
+# needs (ARCHITECTURE §2). Ports and credentials come from the environment with
+# the same defaults documented in .env.example, so an empty .env works.
+#
+# Image tags are pinned rather than floating on `latest-pg15`. The thesis claims
+# reproducible evaluation runs; a moving base image quietly breaks that, and a
+# TimescaleDB minor bump can change query plans. See DECISIONS D-009.
+
+name: cas
+
+services:
+  db:
+    image: timescale/timescaledb:2.17.2-pg15
+    profiles: [infra, full]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${CAS_DB__USER:-cas}
+      POSTGRES_PASSWORD: ${CAS_DB__PASSWORD:-cas_dev_password}
+      POSTGRES_DB: ${CAS_DB__NAME:-cas}
+      # Deterministic collation, so ORDER BY results do not depend on the host.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      # Host side defaults to 5433, NOT 5432. A developer machine very often
+      # already runs a native Postgres on 5432; the container then loses the
+      # bind race and the application connects to the wrong server, failing with
+      # a password error that points nowhere near the real cause. Container-side
+      # stays 5432. See DECISIONS D-010.
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - cas_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -q so a healthy container does not spam the log every interval.
+      test:
+        ["CMD-SHELL", "pg_isready -q -U ${CAS_DB__USER:-cas} -d ${CAS_DB__NAME:-cas}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      # First boot runs initdb; without this the container is reported unhealthy
+      # while it is merely still starting.
+      start_period: 30s
+
+  redis:
+    image: redis:7.4-alpine
+    profiles: [infra, full]
+    restart: unless-stopped
+    command:
+      # Redis holds the scheduler tick lock and the SSE pub/sub channel. Both are
+      # reconstructible, so persistence is off deliberately — losing Redis must
+      # never lose a queued job, and it cannot, because jobs live in Postgres
+      # (ARCHITECTURE §11).
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  # The `full` profile (api, collector, scheduler, web) is added once those
+  # services have images to build — the API in Phase 2/3, the dashboard in
+  # Phase 5, and the one-command bring-up verified in T7.1. Declaring them now
+  # with build contexts that do not exist would break `docker compose config`
+  # for the `full` profile, which is worse than not having it yet.
+
+volumes:
+  cas_pgdata:
+    name: cas_pgdata

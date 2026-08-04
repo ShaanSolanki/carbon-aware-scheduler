@@ -7,7 +7,11 @@
 # own shell and stops at the first failure, which is the behaviour we want, and
 # it keeps the file working under both cmd.exe (Windows) and sh (Linux/CI).
 
-COMPOSE = docker compose -f deploy/docker-compose.yml
+# --project-directory pins the project root to the repo root, so compose reads
+# the `.env` that lives beside this Makefile. Without it, compose would look for
+# `.env` next to the compose file (in deploy/) and silently fall back to the
+# built-in defaults instead of the operator's configuration.
+COMPOSE = docker compose -f deploy/docker-compose.yml --project-directory .
 
 .PHONY: install check lint fmt types test cov up down logs ps migrate downgrade bench clean
 
