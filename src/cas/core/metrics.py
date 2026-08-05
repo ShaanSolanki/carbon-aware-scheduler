@@ -42,6 +42,15 @@ failure it catches: a source that answers 200 with an empty body polls
 successfully forever while the database stops growing. Rows written is the signal
 that separates "working" from "responding"."""
 
+FORECAST_REQUESTS = Counter(
+    "cas_forecast_requests_total",
+    "Forecast requests by region and outcome (cache_hit / computed / degraded).",
+    ["region", "outcome"],
+)
+"""`degraded` is a separate outcome from `computed` on purpose: a rising degraded count
+means the service is answering with the no-weather variant, which is a different accuracy
+than the one whoever reads the number is expecting (T2.5)."""
+
 INTENSITY_TIER = Counter(
     "cas_intensity_tier_total",
     "Intensity reads by the degradation tier that served them (ARCHITECTURE §11).",

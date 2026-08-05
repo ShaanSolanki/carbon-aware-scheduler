@@ -28,6 +28,7 @@ from cas.core.db import create_engine, create_session_factory, session_scope
 from cas.core.logging import configure_logging
 from cas.core.settings import load_settings
 from cas.forecast import conformal
+from cas.forecast import report as forecast_report
 from cas.forecast.backtest import (
     DEFAULT_ISSUE_STRIDE_H,
     MODEL_NAME,
@@ -133,7 +134,12 @@ async def _backtest(  # Mirrors the command's flags.
 
     figures = render_all(report, out_dir)
     metrics_path = report.write(out_dir / "metrics.json")
+    # Written every run, so the prose and the numbers cannot drift apart — and so the
+    # §5.1 official-forecast framing exists while the numbers are fresh rather than being
+    # composed at thesis time (T2.7).
+    report_path = forecast_report.write(report, out_dir)
     _render(report, figures, metrics_path)
+    console.print(f"report  → [bold]{report_path}[/bold]")
 
     # Persist the adjustment beside the model **only when the gate passes**. Storing a
     # calibration that failed its own check would make inference serve an interval the
