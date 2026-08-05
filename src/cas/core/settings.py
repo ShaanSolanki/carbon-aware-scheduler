@@ -42,6 +42,29 @@ def _as_float_list(value: object) -> object:
     return value
 
 
+def _as_centroid_map(value: object) -> object:
+    """Parse `UK:54.0,-2.0|IN:22.0,79.0` into `{region: (lat, lon)}`.
+
+    A pipe separates regions because a comma already separates latitude from
+    longitude. Centroids are a reported thesis parameter — the weather features
+    are sampled at these points — so they belong in configuration rather than
+    being buried as constants.
+    """
+    if isinstance(value, str):
+        centroids: dict[str, tuple[float, float]] = {}
+        for chunk in value.split("|"):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            region, _, coords = chunk.partition(":")
+            lat_text, _, lon_text = coords.partition(",")
+            if not region.strip() or not lat_text or not lon_text:
+                raise ValueError(f"expected 'region:lat,lon' entries, got {chunk!r}")
+            centroids[region.strip()] = (float(lat_text), float(lon_text))
+        return centroids
+    return value
+
+
 def _as_pair_map(value: object) -> object:
     """Parse `UK:uk_nationalgrid,IN:electricitymaps` into a mapping."""
     if isinstance(value, str):
@@ -117,12 +140,30 @@ class SourcesSettings(BaseModel):
     breaker_cooldown_s: int = Field(default=300, ge=1)
     cache_ttl_s: int = Field(default=5400, ge=0)
 
+    #: Where weather is sampled for each region. Documented as a thesis parameter:
+    #: a single centroid is a simplification for a region-wide grid, and the
+    #: choice of point affects the model's features.
+    region_centroids: Annotated[dict[str, tuple[float, float]], NoDecode] = Field(
+        default_factory=lambda: {"UK": (54.0, -2.0), "IN": (22.0, 79.0)}
+    )
+
     # Optional and never a hard dependency (blockers B8, B9).
     eia_api_key: SecretStr | None = None
     electricitymaps_api_key: SecretStr | None = None
 
     _split_regions = field_validator("regions", mode="before")(_as_str_list)
     _split_map = field_validator("region_source_map", mode="before")(_as_pair_map)
+    _split_centroids = field_validator("region_centroids", mode="before")(_as_centroid_map)
+
+    @field_validator("region_centroids")
+    @classmethod
+    def _centroids_are_on_earth(
+        cls, value: dict[str, tuple[float, float]]
+    ) -> dict[str, tuple[float, float]]:
+        for region, (lat, lon) in value.items():
+            if not -90.0 <= lat <= 90.0 or not -180.0 <= lon <= 180.0:
+                raise ValueError(f"centroid for {region} is not a valid coordinate: {lat},{lon}")
+        return value
 
     @field_validator("regions")
     @classmethod

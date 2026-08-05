@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
-from cas.core.models import IntensityForecast, IntensityObservation
+from cas.core.models import IntensityForecast, IntensityObservation, WeatherObservation
 
 
 @runtime_checkable
@@ -57,5 +57,30 @@ class CarbonSource(Protocol):
         Where a provider does publish one it becomes an evaluation baseline, and a
         strong one — see D-002 for why it is reported even though our model may
         lose to it at short horizons.
+        """
+        ...
+
+
+@runtime_checkable
+class WeatherSource(Protocol):
+    """A provider of the weather drivers the forecast model uses.
+
+    Separate from `CarbonSource` because the two differ in an important way: a
+    weather gap is recoverable — the model has a calendar-only fallback variant
+    (ARCHITECTURE §11) — whereas a carbon gap is not.
+    """
+
+    name: str
+
+    def supports_region(self, region: str) -> bool: ...
+
+    async def fetch_range(
+        self, region: str, start: datetime, end: datetime
+    ) -> list[WeatherObservation]:
+        """Observations covering `[start, end)`, sorted and free of duplicates.
+
+        Implementations must cover the whole requested range even when that means
+        combining more than one upstream endpoint, and must not leak hours outside
+        it.
         """
         ...
