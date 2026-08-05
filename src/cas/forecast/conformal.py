@@ -31,13 +31,21 @@ meaningless while looking rigorous.
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from pathlib import Path
 
 from cas.core.logging import get_logger
 
 log = get_logger(__name__)
+
+#: Written into the model directory so **inference serves the calibrated interval**.
+#: Without this the adjustment would live only inside a backtest run, and the service
+#: would hand the Safety Guard the raw 65%-coverage interval the gate rejected — the
+#: evaluation would be honest and the deployment would not.
+FILENAME = "conformal.json"
 
 #: Target central coverage, matching the q10-q90 nominal.
 DEFAULT_TARGET_COVERAGE = 0.80
@@ -150,6 +158,44 @@ def fit(
         target=target_coverage,
     )
     return adjustment
+
+
+def save(adjustment: ConformalAdjustment, model_dir: Path) -> Path:
+    """Store the adjustment next to the model it calibrates.
+
+    Beside the model rather than in a separate registry, because the two are only valid
+    together: an adjustment fitted for one model's residuals means nothing applied to
+    another's.
+    """
+    path = model_dir / FILENAME
+    path.write_text(
+        json.dumps(adjustment.to_dict(), indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    log.info("conformal.saved", path=str(path))
+    return path
+
+
+def load(model_dir: Path) -> ConformalAdjustment | None:
+    """The stored adjustment, or None if the model has not been calibrated yet.
+
+    None is a legitimate state — a freshly trained model has no adjustment until a
+    backtest has produced one — and callers must treat it as "serve the raw interval and
+    say so" rather than as an error.
+    """
+    path = model_dir / FILENAME
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return ConformalAdjustment(**payload)
+    except (json.JSONDecodeError, TypeError) as exc:
+        # An unreadable adjustment must not take inference down. Serving the raw
+        # interval with a warning is worse than serving a calibrated one and far better
+        # than serving nothing.
+        log.warning("conformal.unreadable", path=str(path), error=str(exc))
+        return None
 
 
 def _conformal_quantile(scores: list[float], level: float) -> float:

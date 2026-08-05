@@ -44,7 +44,7 @@ from cas.forecast.baselines import (
     SeasonalAverageForecaster,
     load_official_forecast,
 )
-from cas.forecast.conformal import DEFAULT_CALIBRATION_FRACTION
+from cas.forecast.conformal import DEFAULT_CALIBRATION_FRACTION, ConformalAdjustment
 from cas.forecast.features import WeatherForecast, build_features, to_row
 from cas.forecast.loader import load_history, load_targets, load_weather_forecast
 from cas.forecast.model import QuantileModels
@@ -147,7 +147,10 @@ class BacktestReport:
     #: adjustment that silently replaced a bad number would hide the defect it exists
     #: to correct.
     calibration_raw: Calibration | None = None
-    conformal: dict[str, object] | None = None
+    #: The fitted adjustment itself, not a dict of it — the CLI persists this object
+    #: beside the model so inference serves the same interval the gate measured.
+    #: `asdict` flattens it for `metrics.json`.
+    conformal: ConformalAdjustment | None = None
 
     @property
     def passed(self) -> bool:
@@ -360,7 +363,7 @@ async def run_backtest(
         },
         calibration=adjusted.finish(),
         calibration_raw=raw.finish(),
-        conformal=adjustment.to_dict() if adjustment else None,
+        conformal=adjustment,
     )
 
     log.info(

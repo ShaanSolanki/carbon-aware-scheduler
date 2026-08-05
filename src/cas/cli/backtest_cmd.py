@@ -27,6 +27,7 @@ from rich.table import Table
 from cas.core.db import create_engine, create_session_factory, session_scope
 from cas.core.logging import configure_logging
 from cas.core.settings import load_settings
+from cas.forecast import conformal
 from cas.forecast.backtest import (
     DEFAULT_ISSUE_STRIDE_H,
     MODEL_NAME,
@@ -134,6 +135,20 @@ async def _backtest(  # Mirrors the command's flags.
     metrics_path = report.write(out_dir / "metrics.json")
     _render(report, figures, metrics_path)
 
+    # Persist the adjustment beside the model **only when the gate passes**. Storing a
+    # calibration that failed its own check would make inference serve an interval the
+    # evaluation rejected — and it would do so silently, which is worse than serving the
+    # raw one and saying so (T2.5).
+    adjustment = report.conformal
+    if report.passed and adjustment is not None:
+        path = conformal.save(adjustment, model_dir)
+        console.print(f"\ncalibration → [bold]{path}[/bold]  [dim](inference now serves it)[/dim]")
+    elif adjustment is not None:
+        console.print(
+            "\n[yellow]Calibration not saved: the gate did not pass, so inference keeps "
+            "serving the raw interval rather than one this run could not vouch for.[/yellow]"
+        )
+
     # Calibration is the only gate. Accuracy is a result.
     return 0 if report.passed else 1
 
@@ -232,11 +247,11 @@ def _render(report: BacktestReport, figures: list[Path], metrics: Path) -> None:
             f"[{colour}]{'PASS' if cal.passed else 'FAIL'}[/{colour}]"
         )
         if report.conformal is not None:
-            adjustment = report.conformal
+            fitted = report.conformal
             console.print(
-                f"  [dim]offsets: {adjustment['lower_offset']:+.1f} lower, "
-                f"{adjustment['upper_offset']:+.1f} upper, fitted on "
-                f"{adjustment['calibration_n']:,} held-out points[/dim]"
+                f"  [dim]offsets: {fitted.lower_offset:+.1f} lower, "
+                f"{fitted.upper_offset:+.1f} upper, fitted on "
+                f"{fitted.calibration_n:,} held-out points[/dim]"
             )
         console.print(
             "  bands (adjusted): "
