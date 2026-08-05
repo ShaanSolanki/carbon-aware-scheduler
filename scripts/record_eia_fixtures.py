@@ -40,16 +40,43 @@ OUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "eia"
 #: on the same hours rather than quietly changing every expectation.
 RESPONDENT = "CISO"
 
+#: Rows CISO reports per hour: COL, GEO, NG, NUC, OIL, OTH, SUN, WAT, WND.
+#: Recording confirmed nine, including `GEO`, which the first factor table missed.
+ROWS_PER_HOUR = 9
+
 REQUESTS: list[tuple[str, dict[str, Any]]] = [
     # One hour, full mix — the weighted-mean fixture.
     ("fuel_mix_hour.json", {"start": "2026-07-01T00", "end": "2026-07-01T00", "length": 5000}),
     # Three hours — the inclusive-`end` and sorting fixture.
     ("three_hours.json", {"start": "2026-07-01T00", "end": "2026-07-01T02", "length": 5000}),
-    # The same three hours in two pages — the pagination fixture. `length=4` forces
-    # a second page over a window one page could hold, which is the only way to
-    # exercise the cap without recording 26 days of data.
-    ("page1.json", {"start": "2026-07-01T00", "end": "2026-07-01T02", "length": 4, "offset": 0}),
-    ("page2.json", {"start": "2026-07-01T00", "end": "2026-07-01T02", "length": 4, "offset": 4}),
+    # The same three hours, one hour per page. `length=ROWS_PER_HOUR` forces
+    # pagination over a window a single page could hold, which is the only way to
+    # exercise the 5000-row cap without recording 26 days of data. One hour per page
+    # also makes the page boundaries legible: each page is exactly one period, so a
+    # dropped or duplicated page is visible as a missing or repeated hour rather than
+    # as a partial fuel mix.
+    (
+        "page1.json",
+        {"start": "2026-07-01T00", "end": "2026-07-01T02", "length": ROWS_PER_HOUR, "offset": 0},
+    ),
+    (
+        "page2.json",
+        {
+            "start": "2026-07-01T00",
+            "end": "2026-07-01T02",
+            "length": ROWS_PER_HOUR,
+            "offset": ROWS_PER_HOUR,
+        },
+    ),
+    (
+        "page3.json",
+        {
+            "start": "2026-07-01T00",
+            "end": "2026-07-01T02",
+            "length": ROWS_PER_HOUR,
+            "offset": ROWS_PER_HOUR * 2,
+        },
+    ),
 ]
 
 

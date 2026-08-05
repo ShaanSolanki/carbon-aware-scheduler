@@ -1,24 +1,123 @@
 {
+  "ExcelAddInVersion": "2.1.0",
+  "apiVersion": "2.1.13",
+  "request": {
+    "command": "/v2/electricity/rto/fuel-type-data/data/",
+    "params": {
+      "data": [
+        "value"
+      ],
+      "end": "2026-07-01T02",
+      "facets": {
+        "respondent": [
+          "CISO"
+        ]
+      },
+      "frequency": "hourly",
+      "length": "9",
+      "offset": "9",
+      "sort": [
+        {
+          "column": "period",
+          "direction": "asc"
+        }
+      ],
+      "start": "2026-07-01T00"
+    }
+  },
   "response": {
-    "total": "6",
-    "dateFormat": "YYYY-MM-DD\"T\"HH24",
-    "frequency": "hourly",
     "data": [
       {
-        "period": "2026-07-01T02",
+        "fueltype": "COL",
+        "period": "2026-07-01T01",
         "respondent": "CISO",
-        "fueltype": "NG",
-        "value": "500",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Coal",
+        "value": "0",
         "value-units": "megawatthours"
       },
       {
-        "period": "2026-07-01T02",
+        "fueltype": "GEO",
+        "period": "2026-07-01T01",
         "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Geothermal",
+        "value": "718",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "NG",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Natural Gas",
+        "value": "1974",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "NUC",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Nuclear",
+        "value": "2275",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "OIL",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Petroleum",
+        "value": "46",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "OTH",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Other",
+        "value": "-1438",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "SUN",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Solar",
+        "value": "14998",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "WAT",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Hydro",
+        "value": "2082",
+        "value-units": "megawatthours"
+      },
+      {
         "fueltype": "WND",
-        "value": "500",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Wind",
+        "value": "5288",
         "value-units": "megawatthours"
       }
-    ]
+    ],
+    "dateFormat": "YYYY-MM-DD\"T\"HH24",
+    "description": "Hourly net generation by balancing authority and energy source.  \n    Source: Form EIA-930\n    Product: Hourly Electric Grid Monitor",
+    "frequency": "hourly",
+    "total": "27"
   },
-  "apiVersion": "2.1.8"
+  "warnings": [
+    {
+      "description": "The API can only return 5000 rows in JSON format.  Please consider constraining your request with facet, start, or end, or using offset to paginate results.",
+      "warning": "incomplete return"
+    }
+  ]
 }

@@ -1,59 +1,278 @@
 {
+  "ExcelAddInVersion": "2.1.0",
+  "apiVersion": "2.1.13",
+  "request": {
+    "command": "/v2/electricity/rto/fuel-type-data/data/",
+    "params": {
+      "data": [
+        "value"
+      ],
+      "end": "2026-07-01T02",
+      "facets": {
+        "respondent": [
+          "CISO"
+        ]
+      },
+      "frequency": "hourly",
+      "length": "5000",
+      "sort": [
+        {
+          "column": "period",
+          "direction": "asc"
+        }
+      ],
+      "start": "2026-07-01T00"
+    }
+  },
   "response": {
-    "total": "6",
-    "dateFormat": "YYYY-MM-DD\"T\"HH24",
-    "frequency": "hourly",
-    "description": "Hourly net generation by balancing authority and energy source",
     "data": [
       {
+        "fueltype": "COL",
         "period": "2026-07-01T00",
         "respondent": "CISO",
-        "fueltype": "NG",
-        "type-name": "Natural gas",
-        "value": "500",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Coal",
+        "value": "0",
         "value-units": "megawatthours"
       },
       {
+        "fueltype": "GEO",
         "period": "2026-07-01T00",
         "respondent": "CISO",
-        "fueltype": "WND",
-        "type-name": "Wind",
-        "value": "500",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Geothermal",
+        "value": "706",
         "value-units": "megawatthours"
       },
       {
+        "fueltype": "NG",
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Natural Gas",
+        "value": "1812",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "NUC",
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Nuclear",
+        "value": "2274",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "OIL",
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Petroleum",
+        "value": "46",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "OTH",
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Other",
+        "value": "-2908",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "SUN",
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Solar",
+        "value": "16222",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "WAT",
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Hydro",
+        "value": "1670",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "WND",
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Wind",
+        "value": "5093",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "COL",
         "period": "2026-07-01T01",
         "respondent": "CISO",
-        "fueltype": "NG",
-        "type-name": "Natural gas",
-        "value": "500",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Coal",
+        "value": "0",
         "value-units": "megawatthours"
       },
       {
+        "fueltype": "GEO",
         "period": "2026-07-01T01",
         "respondent": "CISO",
-        "fueltype": "WND",
-        "type-name": "Wind",
-        "value": "500",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Geothermal",
+        "value": "718",
         "value-units": "megawatthours"
       },
       {
-        "period": "2026-07-01T02",
-        "respondent": "CISO",
         "fueltype": "NG",
-        "type-name": "Natural gas",
-        "value": "500",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Natural Gas",
+        "value": "1974",
         "value-units": "megawatthours"
       },
       {
+        "fueltype": "NUC",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Nuclear",
+        "value": "2275",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "OIL",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Petroleum",
+        "value": "46",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "OTH",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Other",
+        "value": "-1438",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "SUN",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Solar",
+        "value": "14998",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "WAT",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Hydro",
+        "value": "2082",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "WND",
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Wind",
+        "value": "5288",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "COL",
         "period": "2026-07-01T02",
         "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Coal",
+        "value": "0",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "GEO",
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Geothermal",
+        "value": "691",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "NG",
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Natural Gas",
+        "value": "1563",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "NUC",
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Nuclear",
+        "value": "2276",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "OIL",
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Petroleum",
+        "value": "46",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "OTH",
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Other",
+        "value": "276",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "SUN",
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Solar",
+        "value": "10673",
+        "value-units": "megawatthours"
+      },
+      {
+        "fueltype": "WAT",
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "type-name": "Hydro",
+        "value": "2965",
+        "value-units": "megawatthours"
+      },
+      {
         "fueltype": "WND",
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
         "type-name": "Wind",
-        "value": "500",
+        "value": "5319",
         "value-units": "megawatthours"
       }
-    ]
-  },
-  "apiVersion": "2.1.8"
+    ],
+    "dateFormat": "YYYY-MM-DD\"T\"HH24",
+    "description": "Hourly net generation by balancing authority and energy source.  \n    Source: Form EIA-930\n    Product: Hourly Electric Grid Monitor",
+    "frequency": "hourly",
+    "total": "27"
+  }
 }

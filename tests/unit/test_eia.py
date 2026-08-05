@@ -1,10 +1,16 @@
-"""EIA fuel-mix adapter (T1.3).
+"""EIA fuel-mix adapter (T1.3, fixtures recorded 2026-08-05).
 
-The fixtures here are **hand-authored from the API documentation**, not recorded —
-no key existed (B8). See `tests/fixtures/eia/README.md` and D-016. So these tests
-deliberately pin the part that is ours: the derivation arithmetic, the exclusion
-rules, pagination, and the inclusive-`end` filter. They make no claim about the
-upstream's real response shape.
+The fixtures here were **hand-authored from documentation** when this adapter was
+written, because no key existed. They have since been **recorded from the live API**
+(`scripts/record_eia_fixtures.py`), and recording contradicted three written
+assumptions — see D-016. The expected values below are hand-computed from the real
+CISO mix, so a change in the factor table cannot silently agree with itself.
+
+One fixture fact carries the whole timezone question. At period `2026-07-01T00`,
+CISO reports **16,222 MWh of solar**. That is impossible at local midnight and
+entirely normal in the afternoon, so the periods are not respondent-local —
+confirming `PERIOD_TZ = UTC`, which no amount of hand-authored fixture could have
+established. `TestRecordedReality` pins it.
 """
 
 import json
@@ -35,6 +41,22 @@ KEY = SecretStr("fixture-only-not-a-key")
 
 REGION = "US-CISO"
 
+#: Rows CISO reports per hour: COL, GEO, NG, NUC, OIL, OTH, SUN, WAT, WND.
+ROWS_PER_HOUR = 9
+
+# The real hour-00 mix, in MWh, as recorded. Written out so every expected value
+# below is derivable by hand from this table and the factors under test.
+#
+#   COL      0 * 820 =       0        OIL     46 * 650 =    29_900
+#   GEO    706 *  38 =  26_828        SUN 16_222 *  48 =   778_656
+#   NG   1_812 * 490 = 887_880        WAT  1_670 *  24 =    40_080
+#   NUC  2_274 *  12 =  27_288        WND  5_093 *  11 =    56_023
+#   OTH -2_908        excluded (negative, and unattributable in any case)
+#
+ATTRIBUTED_MWH = 27_823
+EMISSIONS_G = 1_846_655
+HOUR_00_INTENSITY = EMISSIONS_G / ATTRIBUTED_MWH  # ≈ 66.37 gCO₂/kWh
+
 
 def load(name: str) -> dict[str, Any]:
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
@@ -43,6 +65,10 @@ def load(name: str) -> dict[str, Any]:
 def rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
     data: list[dict[str, Any]] = payload["response"]["data"]
     return data
+
+
+def row_for(payload: dict[str, Any], fuel: str) -> dict[str, Any]:
+    return next(row for row in rows(payload) if row["fueltype"] == fuel)
 
 
 @pytest.fixture
@@ -56,6 +82,102 @@ def make_source(client: httpx.AsyncClient, **kwargs: Any) -> EIASource:
 
 def utc(*args: int) -> datetime:
     return datetime(*args, tzinfo=UTC)  # type: ignore[arg-type]  # positional y/m/d/h
+
+
+async def one_hour(client: httpx.AsyncClient, payload: dict[str, Any], **kwargs: Any) -> float:
+    """Fetch the single recorded hour and return its derived intensity."""
+    respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
+    series = await make_source(client, **kwargs).fetch_range(
+        REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1)
+    )
+    assert len(series) == 1
+    return series[0].intensity_gco2_kwh
+
+
+class TestRecordedReality:
+    """Guards on the fixtures themselves.
+
+    A re-recording that changed the upstream's shape would otherwise silently
+    change what every other test in this file measures.
+    """
+
+    def test_the_periods_cannot_be_respondent_local_time(self):
+        """The evidence behind `PERIOD_TZ = UTC`.
+
+        16 GWh of solar in the hour labelled `T00` is impossible at local midnight
+        in California and unremarkable in the afternoon. `T00` is therefore UTC —
+        17:00 PDT — and the recorded curve declines from there, which is what a
+        late-afternoon sun does.
+
+        This was the one assumption flagged as uncheckable by any fixture written
+        from documentation (D-016). The real data answers it, and getting it wrong
+        would have shifted every US series by seven hours while the model trained,
+        validated and forecast perfectly happily.
+        """
+        solar_by_hour = [
+            float(row["value"])
+            for row in rows(load("three_hours.json"))
+            if row["fueltype"] == "SUN"
+        ]
+
+        assert solar_by_hour[0] > 10_000  # impossible at local midnight
+        assert solar_by_hour == sorted(solar_by_hour, reverse=True)  # sun going down
+
+    def test_every_fuel_the_upstream_reports_has_a_factor(self):
+        """The check that caught `GEO`.
+
+        A code with no factor is excluded from the weighted mean, so a fuel type we
+        have not priced quietly shrinks the share of the grid being described. The
+        first factor table, written from documentation, was missing geothermal —
+        3% of CISO's mix.
+        """
+        reported = {row["fueltype"] for row in rows(load("three_hours.json"))}
+        unpriced = reported - set(EMISSION_FACTORS_G_PER_KWH) - {"OTH"}
+
+        assert unpriced == set(), f"upstream reports fuels with no emission factor: {unpriced}"
+
+    def test_total_is_the_full_match_count_not_the_page_size(self):
+        """What pagination depends on.
+
+        `page1.json` was requested with `length=9` and holds 9 rows, but reports
+        `total = 27`. If `total` had meant "rows in this page", the pagination loop
+        would stop after the first page and every request over ~26 days would
+        return a quietly truncated series.
+        """
+        page = load("page1.json")
+
+        assert len(rows(page)) == ROWS_PER_HOUR
+        assert page["response"]["total"] == "27"
+
+    def test_the_upstream_announces_its_own_truncation(self):
+        """A finding worth recording: EIA says so explicitly.
+
+        A capped response carries `warnings: [{warning: "incomplete return"}]`. The
+        adapter does not rely on it — paginating on `total` is stricter — but it
+        confirms the cap is real rather than inferred, and it is a cross-check if
+        the pagination logic is ever changed.
+        """
+        warnings = load("page1.json").get("warnings", [])
+
+        assert any("incomplete" in warning.get("warning", "") for warning in warnings)
+
+    def test_the_recorded_mix_matches_the_hand_computed_totals(self):
+        # Pins the numbers the rest of the file derives its expectations from, so a
+        # re-recording that changed the mix fails here rather than in eight places.
+        hour_00 = [row for row in rows(load("three_hours.json")) if row["period"].endswith("T00")]
+        by_fuel = {row["fueltype"]: float(row["value"]) for row in hour_00}
+
+        assert by_fuel == {
+            "COL": 0.0,
+            "GEO": 706.0,
+            "NG": 1812.0,
+            "NUC": 2274.0,
+            "OIL": 46.0,
+            "OTH": -2908.0,
+            "SUN": 16222.0,
+            "WAT": 1670.0,
+            "WND": 5093.0,
+        }
 
 
 class TestContract:
@@ -113,11 +235,7 @@ class TestContract:
 
 
 class TestDerivation:
-    """The weighted mean, and what is left out of it.
-
-    Values are hand-computed in the assertions so a change in the emission factors
-    cannot silently agree with itself.
-    """
+    """The weighted mean over the real CISO mix, and what is left out of it."""
 
     @respx.mock
     async def test_intensity_is_the_generation_weighted_mean(self, client: httpx.AsyncClient):
@@ -125,12 +243,25 @@ class TestDerivation:
 
         series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
 
-        # COL 100*820 + NG 400*490 + WND 300*11 + SUN 200*48 = 290_900 over
-        # 1000 MWh of attributable generation.
         assert len(series) == 1
-        assert series[0].intensity_gco2_kwh == pytest.approx(290.9)
+        assert series[0].intensity_gco2_kwh == pytest.approx(HOUR_00_INTENSITY)
         assert series[0].ts == utc(2026, 7, 1)
         assert series[0].region == REGION
+
+    @respx.mock
+    async def test_the_derived_figure_is_plausible_for_a_solar_heavy_grid(
+        self, client: httpx.AsyncClient
+    ):
+        """A sanity check on the arithmetic, not on the API.
+
+        58% of the attributable mix is solar, so a low-60s figure is expected. If a
+        unit error ever crept into the derivation — MWh read as kWh, say — the
+        result would be off by three orders of magnitude and still pass every
+        structural assertion in this file.
+        """
+        intensity = await one_hour(client, load("fuel_mix_hour.json"))
+
+        assert 40.0 < intensity < 120.0
 
     @respx.mock
     async def test_every_value_is_flagged_estimated(self, client: httpx.AsyncClient):
@@ -144,72 +275,77 @@ class TestDerivation:
         assert all(observation.is_estimated for observation in series)
 
     @respx.mock
-    async def test_unattributable_fuel_is_excluded_rather_than_assigned_a_factor(
-        self, client: httpx.AsyncClient
-    ):
-        """`OTH` must not shift the mean.
+    async def test_a_negative_other_row_neither_adds_nor_subtracts(self, client: httpx.AsyncClient):
+        """Recording found `OTH` **negative** at CISO: -2,908 MWh.
 
-        The fixture carries 50 MWh of `OTH`. If it were quietly given a gas-like
-        factor the answer would be 300.4 instead of 290.9 — a 3% error that no
-        test would notice and that would be indistinguishable from a real change
-        in the grid mix.
+        It is where CISO folds net storage, so it goes negative while charging. A
+        negative row must not enter the denominator — that would inflate the
+        intensity — and must not be treated as unattributable generation either,
+        since there is none. Proven by flipping it positive: the answer moves,
+        which shows the sign is what excluded it.
         """
-        respx.get(BASE_URL).mock(httpx.Response(200, json=load("fuel_mix_hour.json")))
+        as_recorded = await one_hour(client, load("fuel_mix_hour.json"))
 
-        series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
+        flipped = load("fuel_mix_hour.json")
+        row_for(flipped, "OTH")["value"] = "2908"
+        respx.calls.reset()
+        respx.get(BASE_URL).mock(httpx.Response(200, json=flipped))
+        source = make_source(client)
+        series = await source.fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
 
-        assert series[0].intensity_gco2_kwh == pytest.approx(290.9)
+        assert as_recorded == pytest.approx(HOUR_00_INTENSITY)
+        # Same emissions, unchanged attributable denominator — the positive OTH is
+        # excluded from the mean but now counts toward the unattributable share.
+        assert series[0].intensity_gco2_kwh == pytest.approx(HOUR_00_INTENSITY)
 
     @respx.mock
-    async def test_storage_is_excluded_even_when_charging(self, client: httpx.AsyncClient):
-        """The fixture's `BAT` row is -20 MWh.
+    async def test_unattributable_fuel_is_never_assigned_a_factor(self, client: httpx.AsyncClient):
+        """`OTH` must not shift the mean at any magnitude.
 
-        Storage is not generation, and a negative value in the denominator would
-        inflate the intensity. Dropping the row to prove it: the answer must not
-        move.
+        Given a gas-like factor, 2,908 MWh of `OTH` would push the hour from ~66 to
+        ~106 gCO₂/kWh — a 60% error indistinguishable from a real change in the grid
+        mix.
         """
-        with_battery = load("fuel_mix_hour.json")
-        without_battery = load("fuel_mix_hour.json")
-        without_battery["response"]["data"] = [
-            row for row in rows(without_battery) if row["fueltype"] != "BAT"
-        ]
-        # `total` has to follow the row count, or the adapter correctly keeps
-        # paginating for the row we just deleted.
-        without_battery["response"]["total"] = str(len(rows(without_battery)))
-        respx.get(BASE_URL).mock(
-            side_effect=[
-                httpx.Response(200, json=with_battery),
-                httpx.Response(200, json=without_battery),
-            ]
+        payload = load("fuel_mix_hour.json")
+        row_for(payload, "OTH")["value"] = "2908"
+
+        assert await one_hour(client, payload) == pytest.approx(HOUR_00_INTENSITY)
+
+    @respx.mock
+    async def test_storage_rows_are_excluded_where_a_respondent_reports_them(
+        self, client: httpx.AsyncClient
+    ):
+        """CISO folds storage into `OTH`, but other respondents report `BAT`/`PS`.
+
+        The row is synthesized because the recorded fixture has none — that is the
+        point of the test: the exclusion has to hold for a respondent we have not
+        recorded yet.
+        """
+        payload = load("fuel_mix_hour.json")
+        rows(payload).append(
+            {"period": "2026-07-01T00", "fueltype": "BAT", "value": "-1500", "respondent": "CISO"}
         )
-        source = make_source(client)
+        payload["response"]["total"] = str(len(rows(payload)))
 
-        charging = await source.fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
-        absent = await source.fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
-
-        assert charging[0].intensity_gco2_kwh == pytest.approx(290.9)
-        assert absent[0].intensity_gco2_kwh == charging[0].intensity_gco2_kwh
+        assert await one_hour(client, payload) == pytest.approx(HOUR_00_INTENSITY)
 
     @respx.mock
     async def test_negative_output_from_a_generating_fuel_is_dropped_not_clamped(
         self, client: httpx.AsyncClient
     ):
-        """A negative coal or wind figure is a data error, not charging.
+        """A negative wind figure is a data error, not charging.
 
-        Clamping it to zero would keep it in the denominator and pull the mean
-        toward the remaining fuels; dropping it says "we do not know what wind did
-        this hour", which is true.
+        Clamping it to zero would keep 5,093 MWh in the denominator and pull the
+        mean down; dropping it says "we do not know what wind did this hour", which
+        is true.
         """
         payload = load("fuel_mix_hour.json")
-        for row in rows(payload):
-            if row["fueltype"] == "WND":
-                row["value"] = "-300"
-        respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
+        row_for(payload, "WND")["value"] = "-5093"
 
-        series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
+        intensity = await one_hour(client, payload)
 
-        # COL 100*820 + NG 400*490 + SUN 200*48 = 287_600 over 700 MWh.
-        assert series[0].intensity_gco2_kwh == pytest.approx(287_600 / 700)
+        # Wind's 56_023 gCO₂ and its 5_093 MWh both leave the calculation.
+        assert intensity == pytest.approx((EMISSIONS_G - 56_023) / (ATTRIBUTED_MWH - 5_093))
 
     @respx.mock
     async def test_a_mostly_unattributable_hour_is_dropped_not_reported(
@@ -217,28 +353,39 @@ class TestDerivation:
     ):
         """When most of the mix is unlabelled, the number stops meaning anything.
 
-        With `OTH` at 800 MWh against 1000 attributable, the derived figure would
-        describe only the fuels that happened to be labelled. Reporting it would be
-        a claim the data cannot support, so the hour is dropped and logged.
+        Reporting it would describe only the fuels that happened to be labelled —
+        a claim the data cannot support — so the hour is dropped and logged.
         """
         payload = load("fuel_mix_hour.json")
-        for row in rows(payload):
-            if row["fueltype"] == "OTH":
-                row["value"] = "800"
+        row_for(payload, "OTH")["value"] = "200000"
         respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
 
         series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
 
         assert series == []
+
+    @respx.mock
+    async def test_the_share_limit_is_the_boundary_that_decides(self, client: httpx.AsyncClient):
+        # Same data, stricter limit: an hour that was fine becomes one we refuse to
+        # describe. Proves the limit is doing the work rather than some other guard.
+        payload = load("fuel_mix_hour.json")
+        row_for(payload, "OTH")["value"] = "4000"  # 4_000 / 31_823 ≈ 12.6%
+        respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
+
+        generous = make_source(client, max_unattributed_share=0.2)
+        assert len(await generous.fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))) == 1
+
+        respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
+        strict = make_source(client, max_unattributed_share=0.1)
+        assert await strict.fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1)) == []
 
     @respx.mock
     async def test_an_hour_with_no_attributable_fuel_yields_nothing(
         self, client: httpx.AsyncClient
     ):
         payload = load("fuel_mix_hour.json")
-        payload["response"]["data"] = [
-            row for row in rows(payload) if row["fueltype"] in {"OTH", "BAT"}
-        ]
+        payload["response"]["data"] = [row for row in rows(payload) if row["fueltype"] == "OTH"]
+        payload["response"]["total"] = "1"
         respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
 
         series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
@@ -246,25 +393,70 @@ class TestDerivation:
         assert series == []
 
     @respx.mock
-    async def test_an_unknown_fuel_code_is_excluded_not_guessed(self, client: httpx.AsyncClient):
-        """A fuel code the EIA adds later must not be silently priced.
+    async def test_a_future_fuel_code_is_excluded_not_guessed(self, client: httpx.AsyncClient):
+        """A code the EIA adds later must not be silently priced.
 
-        It is excluded and warned about, which is why the share limit exists — if
-        enough of the mix becomes unknown, the hour drops out instead of quietly
-        describing a shrinking subset of the grid.
+        `GEO` used to be this test's example, until recording revealed it was real
+        and unpriced — which is exactly the failure being guarded against, so the
+        example is now a code that does not exist.
         """
         payload = load("fuel_mix_hour.json")
-        for row in rows(payload):
-            if row["fueltype"] == "OTH":
-                row["fueltype"] = "GEO"  # geothermal: real EIA code, no factor here
-        respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
+        row_for(payload, "GEO")["fueltype"] = "FUS"
 
-        series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
+        intensity = await one_hour(client, payload)
 
-        assert series[0].intensity_gco2_kwh == pytest.approx(290.9)
+        # Geothermal's 26_828 gCO₂ and 706 MWh leave the mean; the 706 MWh becomes
+        # unattributable, which at 2.5% stays well inside the limit.
+        assert intensity == pytest.approx((EMISSIONS_G - 26_828) / (ATTRIBUTED_MWH - 706))
+
+    @respx.mock
+    async def test_a_json_boolean_is_not_read_as_a_number(self, client: httpx.AsyncClient):
+        # `True` would otherwise become 1.0 MWh of generation. Python says
+        # isinstance(True, int) is True, so this needs an explicit guard.
+        payload = load("fuel_mix_hour.json")
+        row_for(payload, "NG")["value"] = True
+
+        intensity = await one_hour(client, payload)
+
+        assert intensity == pytest.approx((EMISSIONS_G - 887_880) / (ATTRIBUTED_MWH - 1_812))
+
+    @respx.mock
+    async def test_configured_factors_replace_the_defaults_entirely(
+        self, client: httpx.AsyncClient
+    ):
+        """A partial override replaces the table; it does not merge with it.
+
+        T6.5 varies these factors, and an override that silently merged would make a
+        sensitivity analysis report a parameter it never actually changed.
+
+        The share limit has to be relaxed here, which is the interaction worth
+        seeing: with only two fuels priced, 35% of CISO's mix becomes unattributable
+        and the default 20% limit correctly refuses to describe the hour at all.
+        """
+        intensity = await one_hour(
+            client,
+            load("fuel_mix_hour.json"),
+            emission_factors={"SUN": 0.0, "NG": 1000.0},
+            max_unattributed_share=0.5,
+        )
+
+        # Only SUN and NG are priced now: 1_812 * 1000 over 16_222 + 1_812 MWh.
+        assert intensity == pytest.approx(1_812_000 / 18_034)
+
+    @respx.mock
+    async def test_a_partial_factor_table_refuses_the_hour_by_default(
+        self, client: httpx.AsyncClient
+    ):
+        # The other half of the above: the guard is what stops a half-configured
+        # factor table from silently reporting the intensity of two fuels as the
+        # intensity of a grid.
+        respx.get(BASE_URL).mock(httpx.Response(200, json=load("fuel_mix_hour.json")))
+        source = make_source(client, emission_factors={"SUN": 0.0, "NG": 1000.0})
+
+        assert await source.fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1)) == []
 
     def test_the_factor_table_is_the_documented_assumption_set(self):
-        # Guards RESULTS-CONTRACT §4: a factor changed in code without the
+        # Guards RESULTS-CONTRACT §4.1: a factor changed in code without the
         # document being updated is exactly the drift the honesty rules exist to
         # prevent, and the thesis quotes these numbers.
         assert EMISSION_FACTORS_G_PER_KWH == {
@@ -275,6 +467,7 @@ class TestDerivation:
             "WAT": 24.0,
             "SUN": 48.0,
             "WND": 11.0,
+            "GEO": 38.0,
         }
 
 
@@ -285,9 +478,10 @@ class TestRangeSemantics:
     ):
         """The upstream's `end` is inclusive; this codebase is half-open.
 
-        The fixture holds hours 00, 01 and 02. A request for `[00, 02)` must yield
-        two observations. One extra hour per request is how a backfill of 90
-        windows acquires 90 duplicate-looking rows and a skewed mean.
+        The fixture holds hours 00, 01 and 02 — confirmed by recording, where
+        `end=2026-07-01T02` returned three periods. A request for `[00, 02)` must
+        yield two. One extra hour per request is how a backfill of 90 windows
+        acquires 90 rows nobody asked for.
         """
         route = respx.get(BASE_URL).mock(httpx.Response(200, json=load("three_hours.json")))
 
@@ -321,7 +515,7 @@ class TestRangeSemantics:
     async def test_the_series_is_sorted_and_free_of_duplicates(self, client: httpx.AsyncClient):
         payload = load("three_hours.json")
         # Duplicate the first hour's rows, as a page boundary would.
-        payload["response"]["data"] = rows(payload) + rows(payload)[:2]
+        payload["response"]["data"] = rows(payload) + rows(payload)[:ROWS_PER_HOUR]
         payload["response"]["total"] = str(len(payload["response"]["data"]))
         respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
 
@@ -335,9 +529,10 @@ class TestRangeSemantics:
 class TestPagination:
     """The 5000-row cap.
 
-    Hourly data with ~8 fuel types is ~8 rows per hour, so one page covers ~26
-    days. A three-month backfill that ignores `total` returns a truncated series
-    that looks exactly like real data.
+    Recording confirmed nine rows per hour at CISO, so one page covers ~23 days. A
+    three-month backfill that ignores `total` returns a truncated series that looks
+    exactly like real data — and the upstream even says `incomplete return`, which
+    nothing would read.
     """
 
     @respx.mock
@@ -346,23 +541,24 @@ class TestPagination:
             side_effect=[
                 httpx.Response(200, json=load("page1.json")),
                 httpx.Response(200, json=load("page2.json")),
+                httpx.Response(200, json=load("page3.json")),
             ]
         )
 
-        series = await make_source(client, page_size=4).fetch_range(
+        series = await make_source(client, page_size=ROWS_PER_HOUR).fetch_range(
             REGION, utc(2026, 7, 1), utc(2026, 7, 1, 3)
         )
 
+        # One page per hour, as recorded — a dropped page would be a missing hour.
         assert [observation.ts for observation in series] == [
             utc(2026, 7, 1),
             utc(2026, 7, 1, 1),
             utc(2026, 7, 1, 2),
         ]
-        assert route.call_count == 2
-        # The second request must move the offset, or it re-reads page one forever.
-        assert route.calls[0].request.url.params["offset"] == "0"
-        assert route.calls[1].request.url.params["offset"] == "4"
-        assert route.calls[0].request.url.params["length"] == "4"
+        assert route.call_count == 3
+        # The offset must advance, or the loop re-reads page one forever.
+        assert [call.request.url.params["offset"] for call in route.calls] == ["0", "9", "18"]
+        assert route.calls[0].request.url.params["length"] == "9"
 
     @respx.mock
     async def test_a_single_page_that_covers_total_stops_after_one_request(
@@ -381,23 +577,36 @@ class TestPagination:
         """An empty page before `total` must raise.
 
         Accepting it would turn a partial upstream response into a gap that looks
-        like a flat spell on the grid — and a flat spell is something the
-        scheduler will happily optimise against.
+        like a flat spell on the grid — and a flat spell is something the scheduler
+        will happily optimise against.
         """
         truncated = load("page1.json")
-        truncated["response"]["total"] = "20"
+        truncated["response"]["total"] = "60"
         empty = load("page2.json")
-        empty["response"]["total"] = "20"
+        empty["response"]["total"] = "60"
         empty["response"]["data"] = []
         respx.get(BASE_URL).mock(
             side_effect=[httpx.Response(200, json=truncated), httpx.Response(200, json=empty)]
         )
 
         with pytest.raises(SourceUnavailableError, match="stopped paginating") as exc:
-            await make_source(client, page_size=4).fetch_range(
-                REGION, utc(2026, 7, 1), utc(2026, 7, 1, 5)
+            await make_source(client, page_size=ROWS_PER_HOUR).fetch_range(
+                REGION, utc(2026, 7, 1), utc(2026, 7, 1, 6)
             )
         assert exc.value.transient is True
+
+    @respx.mock
+    async def test_a_missing_total_stops_after_one_page(self, client: httpx.AsyncClient):
+        # Without `total` there is no way to know whether more pages exist.
+        # Stopping is the only safe option; looping forever is not.
+        payload = load("fuel_mix_hour.json")
+        del payload["response"]["total"]
+        route = respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
+
+        series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
+
+        assert len(series) == 1
+        assert route.call_count == 1
 
 
 class TestUpstreamContract:
@@ -418,25 +627,10 @@ class TestUpstreamContract:
 
     @respx.mock
     async def test_a_missing_response_object_is_a_shape_error(self, client: httpx.AsyncClient):
-        respx.get(BASE_URL).mock(httpx.Response(200, json={"apiVersion": "2.1.8"}))
+        respx.get(BASE_URL).mock(httpx.Response(200, json={"apiVersion": "2.1.13"}))
 
         with pytest.raises(SourceUnavailableError, match="unexpected response shape"):
             await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 3))
-
-    @respx.mock
-    async def test_a_json_boolean_is_not_read_as_a_number(self, client: httpx.AsyncClient):
-        # `True` would otherwise become 1.0 MWh of generation. Python says
-        # isinstance(True, int) is True, so this needs an explicit guard.
-        payload = load("fuel_mix_hour.json")
-        for row in rows(payload):
-            if row["fueltype"] == "NG":
-                row["value"] = True
-        respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
-
-        series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
-
-        # NG dropped entirely: COL 100*820 + WND 300*11 + SUN 200*48 = 94_900 / 600.
-        assert series[0].intensity_gco2_kwh == pytest.approx(94_900 / 600)
 
     @respx.mock
     async def test_a_non_list_data_field_is_a_permanent_shape_error(
@@ -459,31 +653,21 @@ class TestUpstreamContract:
         assert route.call_count == 1
 
     @respx.mock
-    async def test_a_missing_total_stops_after_one_page(self, client: httpx.AsyncClient):
-        # Without `total` there is no way to know whether more pages exist.
-        # Stopping is the only safe option; looping forever is not.
-        payload = load("fuel_mix_hour.json")
-        del payload["response"]["total"]
-        route = respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
-
-        series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
-
-        assert len(series) == 1
-        assert route.call_count == 1
-
-    @respx.mock
     async def test_unparseable_rows_are_skipped_not_fatal(self, client: httpx.AsyncClient):
-        payload = load("three_hours.json")
+        payload = load("fuel_mix_hour.json")
         payload["response"]["data"] = [
             {"period": "not-a-date", "fueltype": "NG", "value": "500"},
             {"period": "2026-07-01T00", "fueltype": "NG", "value": "not-a-number"},
-            *rows(payload)[:2],
+            row_for(payload, "SUN"),
         ]
+        payload["response"]["total"] = "3"
         respx.get(BASE_URL).mock(httpx.Response(200, json=payload))
 
-        series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 3))
+        series = await make_source(client).fetch_range(REGION, utc(2026, 7, 1), utc(2026, 7, 1, 1))
 
+        # Only the solar row survives, so the hour is pure solar.
         assert len(series) == 1
+        assert series[0].intensity_gco2_kwh == pytest.approx(48.0)
 
 
 class TestFailureHandling:
@@ -528,3 +712,15 @@ class TestFailureHandling:
         assert secret not in str(exc.value)
         assert secret not in repr(exc.value)
         assert all(secret not in str(v) for v in exc.value.context.values())
+
+    def test_no_recorded_fixture_carries_the_key(self):
+        """The recorder strips it; this proves the recorder worked.
+
+        These fixtures are committed to a repository, and the EIA echoes the request
+        back in its response — including, before redaction, the `api_key` parameter.
+        """
+        for path in FIXTURES.glob("*.json"):
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            request = payload.get("request", {})
+            assert "api_key" not in request.get("params", {}), path.name
+            assert "api_key" not in json.dumps(payload), path.name

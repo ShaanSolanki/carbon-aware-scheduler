@@ -93,6 +93,11 @@ EMISSION_FACTORS_G_PER_KWH: Final[dict[str, float]] = {
     "WAT": 24.0,  # hydro, AR5 median
     "SUN": 48.0,  # utility-scale PV, AR5 median
     "WND": 11.0,  # onshore wind, AR5 median
+    # Added after recording the real API (D-016): CISO reports ~700 MWh/h of
+    # geothermal, roughly 3% of its mix. The first table, written from
+    # documentation, had no `GEO` at all — so every US hour would have had 3% of
+    # its generation silently unattributed.
+    "GEO": 38.0,  # geothermal, AR5 median
 }
 
 #: Storage is not generation. Its emissions belong to whatever charged it, and its
