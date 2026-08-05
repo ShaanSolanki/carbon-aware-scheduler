@@ -1,0 +1,49 @@
+{
+  "data": [
+    {
+      "from": "2026-06-30T23:30Z",
+      "intensity": {
+        "actual": 237,
+        "forecast": 245,
+        "index": "very high"
+      },
+      "to": "2026-07-01T00:00Z"
+    },
+    {
+      "from": "2026-07-01T00:00Z",
+      "intensity": {
+        "actual": 237,
+        "forecast": 237,
+        "index": "very high"
+      },
+      "to": "2026-07-01T00:30Z"
+    },
+    {
+      "from": "2026-07-01T00:30Z",
+      "intensity": {
+        "actual": 236,
+        "forecast": 247,
+        "index": "very high"
+      },
+      "to": "2026-07-01T01:00Z"
+    },
+    {
+      "from": "2026-07-01T01:00Z",
+      "intensity": {
+        "actual": 240,
+        "forecast": 246,
+        "index": "very high"
+      },
+      "to": "2026-07-01T01:30Z"
+    },
+    {
+      "from": "2026-07-01T01:30Z",
+      "intensity": {
+        "actual": 240,
+        "forecast": 251,
+        "index": "very high"
+      },
+      "to": "2026-07-01T02:00Z"
+    }
+  ]
+}
