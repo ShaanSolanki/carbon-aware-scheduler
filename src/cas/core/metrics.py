@@ -1,0 +1,51 @@
+"""Prometheus metrics (CONVENTIONS §6).
+
+One module for every metric in the system, so that names and label sets are
+visible together rather than scattered across the packages that emit them. The
+minimum set the conventions require is declared here as it is implemented;
+`cas_solver_duration_seconds`, `cas_deadline_violations_total` and the rest arrive
+with Phases 3-5.
+
+Metric objects are module-level singletons because the default Prometheus registry
+is process-global and registering the same name twice raises. Tests read values
+through `REGISTRY.get_sample_value(...)` rather than constructing their own, which
+also checks the label names are what a dashboard would query.
+"""
+
+from __future__ import annotations
+
+from prometheus_client import Counter, Gauge
+
+# ---------------------------------------------------------------------------
+# M1 — collector
+# ---------------------------------------------------------------------------
+
+COLLECTOR_POLLS = Counter(
+    "cas_collector_polls_total",
+    "Region polls attempted, by source and outcome.",
+    ["source", "status"],
+)
+
+COLLECTOR_LAG = Gauge(
+    "cas_collector_lag_seconds",
+    "Age of the newest stored observation for a series.",
+    ["region", "source"],
+)
+
+COLLECTOR_ROWS = Counter(
+    "cas_collector_rows_written_total",
+    "Rows inserted or corrected, by table.",
+    ["table"],
+)
+"""Not in the original metric list, added because `polls_total` cannot express the
+failure it catches: a source that answers 200 with an empty body polls
+successfully forever while the database stops growing. Rows written is the signal
+that separates "working" from "responding"."""
+
+#: Emitted when a poll is refused because the source's breaker is open. Kept
+#: distinct from `failed` so a dashboard can tell "the source is down" from "we
+#: stopped asking", which are different operational situations.
+STATUS_SKIPPED = "skipped_breaker_open"
+STATUS_OK = "ok"
+STATUS_SOURCE_FAILED = "source_failed"
+STATUS_STORE_FAILED = "store_failed"

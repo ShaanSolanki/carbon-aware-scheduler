@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from cas.core.db import create_session_factory
 from cas.core.settings import Settings, load_settings
 
 REQUIRE_INFRA = os.environ.get("CAS_REQUIRE_INFRA") == "1"
@@ -73,6 +74,18 @@ async def session(pg_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     async with factory() as db, db.begin() as transaction:
         yield db
         await transaction.rollback()
+
+
+@pytest.fixture
+async def session_factory(pg_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """A committing session factory, for code that manages its own transactions.
+
+    Distinct from the `session` fixture above, which rolls back. The collector owns
+    its transaction boundary — that is the thing under test — so it cannot be handed
+    a session that will be discarded. Tests using this fixture clean up their own
+    rows, and use a region name no real poll would produce.
+    """
+    return create_session_factory(pg_engine)
 
 
 @pytest.fixture

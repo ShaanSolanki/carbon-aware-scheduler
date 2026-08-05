@@ -171,6 +171,12 @@ class SourcesSettings(BaseModel):
         default_factory=lambda: {"UK": "uk_nationalgrid"}
     )
     collect_interval_s: int = Field(default=1800, ge=60)
+    #: How far back each poll re-reads. Not redundant work: the UK operator
+    #: publishes `forecast` for a settlement period it has not settled yet and
+    #: replaces it with `actual` hours later (T1.1), so re-reading is how an
+    #: estimated row becomes a settled one. Must exceed `collect_interval_s` or
+    #: consecutive polls leave gaps between their windows.
+    collect_lookback_h: int = Field(default=6, ge=1)
     http_timeout_s: int = Field(default=20, ge=1)
     max_retries: int = Field(default=4, ge=0)
     breaker_fail_threshold: int = Field(default=5, ge=1)
@@ -232,6 +238,20 @@ class SourcesSettings(BaseModel):
         if not value:
             raise ValueError("at least one region must be configured")
         return value
+
+    @model_validator(mode="after")
+    def _lookback_covers_the_interval(self) -> SourcesSettings:
+        # Each poll reads `[now - lookback, now)`. If the lookback were shorter
+        # than the gap between polls, consecutive windows would not touch and the
+        # series would acquire a hole every interval — a hole that looks like a
+        # quiet period rather than a bug.
+        if self.collect_lookback_h * 3600 <= self.collect_interval_s:
+            raise ValueError(
+                f"collect_lookback_h ({self.collect_lookback_h}h) must exceed "
+                f"collect_interval_s ({self.collect_interval_s}s), or consecutive "
+                "poll windows leave a gap between them"
+            )
+        return self
 
 
 class ForecastSettings(BaseModel):
