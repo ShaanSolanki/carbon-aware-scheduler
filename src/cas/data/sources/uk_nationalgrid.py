@@ -33,6 +33,7 @@ from tenacity import (
     stop_after_attempt,
     wait_exponential_jitter,
 )
+from tenacity.wait import WaitBaseT
 
 from cas.core.errors import SourceUnavailableError
 from cas.core.logging import get_logger
@@ -79,6 +80,7 @@ class UKNationalGridSource:
         *,
         max_retries: int = 4,
         chunk_days: int = CHUNK_DAYS,
+        retry_wait: WaitBaseT | None = None,
     ) -> None:
         if chunk_days < 1 or chunk_days > API_MAX_RANGE_DAYS:
             raise ValueError(
@@ -88,6 +90,13 @@ class UKNationalGridSource:
         self._client = client
         self._max_retries = max_retries
         self._chunk_days = chunk_days
+        # Injectable so retry behaviour can be tested without a real sleep
+        # (CONVENTIONS §5 forbids sleep() in tests). Production uses exponential
+        # backoff with jitter; jitter matters because a fleet of collectors
+        # retrying in lockstep would hammer the upstream in synchronised waves.
+        self._retry_wait: WaitBaseT = (
+            retry_wait if retry_wait is not None else wait_exponential_jitter(initial=0.5, max=10.0)
+        )
 
     @property
     def supports_history(self) -> bool:
@@ -209,7 +218,7 @@ class UKNationalGridSource:
         attempts = self._max_retries + 1
         async for attempt in AsyncRetrying(
             stop=stop_after_attempt(attempts),
-            wait=wait_exponential_jitter(initial=0.5, max=10.0),
+            wait=self._retry_wait,
             retry=retry_if_exception(_is_transient),
             reraise=True,
         ):
