@@ -107,6 +107,41 @@ class OfficialForecastRow(Base):
     )
 
 
+class SeasonalProfileRow(Base):
+    """`(region, month, day_type, hour)` mean intensity — ARCHITECTURE §11's last tier.
+
+    The bottom of the degradation ladder. Its purpose is that a source outage costs
+    *accuracy* rather than *availability*: with no intensity at all the solver has
+    nothing to optimise and every job reverts to first-come-first-served, which is
+    the baseline the thesis argues against.
+    """
+
+    __tablename__ = "seasonal_profile"
+
+    region: Mapped[str] = mapped_column(Text, primary_key=True)
+    month: Mapped[int] = mapped_column(Integer, primary_key=True)
+    day_type: Mapped[str] = mapped_column(Text, primary_key=True)
+    hour: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mean_gco2_kwh: Mapped[float] = mapped_column(Double, nullable=False)
+    #: A bucket of 4 samples and one of 400 are both "the profile"; only one is
+    #: worth trusting, so the count travels with the mean.
+    sample_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: True when no settled observations existed and the profile had to be built
+    #: from derived values (e.g. an EIA-only region, D-017). Recorded because a
+    #: profile of estimates would otherwise be indistinguishable from one of
+    #: measurements.
+    built_from_estimated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    computed_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("month BETWEEN 1 AND 12", name="ck_seasonal_profile_month"),
+        CheckConstraint("hour BETWEEN 0 AND 23", name="ck_seasonal_profile_hour"),
+        CheckConstraint("mean_gco2_kwh >= 0", name="ck_seasonal_profile_non_negative"),
+        CheckConstraint("sample_count > 0", name="ck_seasonal_profile_has_samples"),
+        CheckConstraint("day_type IN ('weekday', 'weekend')", name="ck_seasonal_profile_day_type"),
+    )
+
+
 class BackfillChunkStatus(StrEnum):
     """Lifecycle of one backfill chunk.
 

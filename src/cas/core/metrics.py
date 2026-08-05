@@ -42,6 +42,16 @@ failure it catches: a source that answers 200 with an empty body polls
 successfully forever while the database stops growing. Rows written is the signal
 that separates "working" from "responding"."""
 
+INTENSITY_TIER = Counter(
+    "cas_intensity_tier_total",
+    "Intensity reads by the degradation tier that served them (ARCHITECTURE §11).",
+    ["region", "tier"],
+)
+"""Not telemetry for its own sake. A results table built on profile-filled points is
+a claim about a grid nobody observed, so which tier answered has to be countable —
+and a rising `profile` count is the signal that a reported number is drifting away
+from measurement (CONVENTIONS §10)."""
+
 #: Emitted when a poll is refused because the source's breaker is open. Kept
 #: distinct from `failed` so a dashboard can tell "the source is down" from "we
 #: stopped asking", which are different operational situations.

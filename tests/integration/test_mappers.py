@@ -51,6 +51,19 @@ pytestmark = pytest.mark.integration
 
 T0 = datetime(2026, 3, 15, 10, 0, tzinfo=UTC)
 
+#: A region no real collection produces.
+#:
+#: These tests originally used `"UK"` with an unfiltered `select(...).scalar_one()`,
+#: which worked only while the database happened to hold nothing else. Once T1.5
+#: loaded two years of real UK history the table stopped being empty and both
+#: assumptions broke at once: `scalar_one()` found 35,040 rows, and the natural key
+#: `(region, ts, source)` collided with a genuine settled period.
+#:
+#: The lesson generalises past these two tests — from now on the development
+#: database permanently contains real data, so an integration test that assumes an
+#: empty table is testing its own luck.
+REGION = "TEST-MAPPER"
+
 
 def make_job(**overrides) -> Job:
     return Job(
@@ -73,7 +86,7 @@ def make_job(**overrides) -> Job:
 class TestObservationRoundTrip:
     async def test_carbon_intensity(self, session: AsyncSession):
         original = IntensityObservation(
-            region="UK",
+            region=REGION,
             ts=T0,
             intensity_gco2_kwh=213.5,
             source="uk_nationalgrid",
@@ -83,26 +96,28 @@ class TestObservationRoundTrip:
         await session.flush()
         session.expunge_all()
 
-        row = (await session.execute(select(CarbonIntensityRow))).scalar_one()
+        stmt = select(CarbonIntensityRow).where(CarbonIntensityRow.region == REGION)
+        row = (await session.execute(stmt)).scalar_one()
         assert row_to_intensity(row) == original
 
     async def test_weather_with_partial_measures(self, session: AsyncSession):
         # A partial record must survive the round trip as partial, not as zeros.
         original = WeatherObservation(
-            region="UK", ts=T0, source="open-meteo", wind_mps=8.2, temp_c=-3.5
+            region=REGION, ts=T0, source="open-meteo", wind_mps=8.2, temp_c=-3.5
         )
         session.add(weather_to_row(original))
         await session.flush()
         session.expunge_all()
 
-        restored = row_to_weather((await session.execute(select(WeatherRow))).scalar_one())
+        stmt = select(WeatherRow).where(WeatherRow.region == REGION)
+        restored = row_to_weather((await session.execute(stmt)).scalar_one())
         assert restored == original
         assert restored.solar_irradiance_wm2 is None
 
     async def test_official_forecast_preserves_ts_issued(self, session: AsyncSession):
         # Without ts_issued the T2.2 baseline comparison leaks future information.
         original = IntensityForecast(
-            region="UK",
+            region=REGION,
             ts_issued=T0,
             ts_target=T0 + timedelta(hours=24),
             intensity_gco2_kwh=145.0,
@@ -112,7 +127,8 @@ class TestObservationRoundTrip:
         await session.flush()
         session.expunge_all()
 
-        row = (await session.execute(select(OfficialForecastRow))).scalar_one()
+        stmt = select(OfficialForecastRow).where(OfficialForecastRow.region == REGION)
+        row = (await session.execute(stmt)).scalar_one()
         restored = row_to_official_forecast(row)
         assert restored.ts_issued == T0
         assert restored.horizon == timedelta(hours=24)

@@ -7,7 +7,7 @@ never advertises something that does not work yet.
 import typer
 
 from cas import __version__
-from cas.cli import backfill_cmd
+from cas.cli import backfill_cmd, profile_cmd
 
 app = typer.Typer(
     name="cas",
@@ -37,6 +37,7 @@ def version() -> None:
 # Registered by the task that implements it, so `cas --help` never advertises a
 # command that does not work.
 backfill_cmd.register(app)
+profile_cmd.register(app)
 
 
 if __name__ == "__main__":
