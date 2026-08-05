@@ -16,6 +16,7 @@ them. Migrations are written by hand (see `migrations/env.py`).
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
@@ -103,6 +104,55 @@ class OfficialForecastRow(Base):
     __table_args__ = (
         CheckConstraint("ts_target >= ts_issued", name="ck_official_forecast_not_backwards"),
         Index("ix_official_forecast_target", "region", "ts_target", "ts_issued"),
+    )
+
+
+class BackfillChunkStatus(StrEnum):
+    """Lifecycle of one backfill chunk.
+
+    `PENDING` is written *before* the fetch, so an interrupted chunk is
+    distinguishable from one never attempted. Without that distinction a resumed
+    run cannot tell "we crashed inside this chunk" from "we never got here", and
+    the honest answer to both — redo it — would look like the same thing as
+    silently skipping it.
+    """
+
+    PENDING = "PENDING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+
+
+BACKFILL_CHUNK_STATUS = ENUM(
+    BackfillChunkStatus,
+    name="backfill_chunk_status",
+    create_type=False,
+    values_callable=lambda enum: [member.value for member in enum],
+)
+
+
+class BackfillProgressRow(Base):
+    """One row per (region, source, kind, chunk) — the resume checkpoint (T1.5)."""
+
+    __tablename__ = "backfill_progress"
+
+    region: Mapped[str] = mapped_column(Text, primary_key=True)
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    #: `carbon` or `weather`. In the key because one command backfills both over
+    #: the same range, and without it one would mark the other complete.
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    chunk_start: Mapped[datetime] = mapped_column(Timestamp, primary_key=True)
+    chunk_end: Mapped[datetime] = mapped_column(Timestamp, nullable=False)
+    status: Mapped[BackfillChunkStatus] = mapped_column(BACKFILL_CHUNK_STATUS, nullable=False)
+    rows_written: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+    __table_args__ = (
+        CheckConstraint("chunk_end > chunk_start", name="ck_backfill_progress_ordered"),
+        CheckConstraint("rows_written >= 0", name="ck_backfill_progress_rows_non_negative"),
+        Index("ix_backfill_progress_resume", "region", "source", "kind", "status"),
     )
 
 

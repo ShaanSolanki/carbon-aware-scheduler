@@ -7,6 +7,7 @@ never advertises something that does not work yet.
 import typer
 
 from cas import __version__
+from cas.cli import backfill_cmd
 
 app = typer.Typer(
     name="cas",
@@ -31,6 +32,11 @@ def _root() -> None:
 def version() -> None:
     """Print the installed version."""
     typer.echo(__version__)
+
+
+# Registered by the task that implements it, so `cas --help` never advertises a
+# command that does not work.
+backfill_cmd.register(app)
 
 
 if __name__ == "__main__":
