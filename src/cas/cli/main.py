@@ -7,7 +7,7 @@ never advertises something that does not work yet.
 import typer
 
 from cas import __version__
-from cas.cli import backfill_cmd, eda_cmd, profile_cmd, quality_cmd
+from cas.cli import backfill_cmd, eda_cmd, profile_cmd, quality_cmd, train_cmd
 
 app = typer.Typer(
     name="cas",
@@ -38,6 +38,7 @@ def version() -> None:
 # command that does not work.
 backfill_cmd.register(app)
 profile_cmd.register(app)
+train_cmd.register(app)
 
 # `cas data …` is shared by more than one module, so the group is owned here. Two
 # modules each creating their own `data` Typer would hand the second one's commands
