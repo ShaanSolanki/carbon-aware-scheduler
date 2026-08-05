@@ -215,14 +215,35 @@ def _render(report: BacktestReport, figures: list[Path], metrics: Path) -> None:
         )
 
     # --- the gate ------------------------------------------------------
+    raw = report.calibration_raw
     cal = report.calibration
-    if cal is not None:
-        colour = "green" if cal.passed else "red"
-        console.print(f"\n[bold]Calibration gate:[/bold] [{colour}]{cal.verdict}[/{colour}]")
+    if raw is not None and cal is not None:
+        console.print("\n[bold]Calibration gate[/bold] (q10 to q90, nominal 80%)")
+        # Both numbers, always. A conformal adjustment that silently replaced a bad
+        # figure would hide the defect it exists to correct.
+        raw_colour = "green" if raw.passed else "red"
         console.print(
-            "  observed bands: "
+            f"  raw model interval:  [{raw_colour}]{raw.coverage:.1%}[/{raw_colour}]"
+            + ("" if raw.passed else "   [dim]← the defect[/dim]")
+        )
+        colour = "green" if cal.passed else "red"
+        console.print(
+            f"  conformal-adjusted:  [{colour}]{cal.coverage:.1%}[/{colour}]   "
+            f"[{colour}]{'PASS' if cal.passed else 'FAIL'}[/{colour}]"
+        )
+        if report.conformal is not None:
+            adjustment = report.conformal
+            console.print(
+                f"  [dim]offsets: {adjustment['lower_offset']:+.1f} lower, "
+                f"{adjustment['upper_offset']:+.1f} upper, fitted on "
+                f"{adjustment['calibration_n']:,} held-out points[/dim]"
+            )
+        console.print(
+            "  bands (adjusted): "
             + ", ".join(f"{key} {value:.1%}" for key, value in sorted(cal.bins.items()))
         )
+        if not cal.passed:
+            console.print(f"\n[red]{cal.verdict}[/red]")
 
     console.print(f"\nmetrics → [bold]{metrics}[/bold]")
     for path in figures:

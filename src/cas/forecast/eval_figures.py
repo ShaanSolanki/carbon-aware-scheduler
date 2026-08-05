@@ -135,18 +135,29 @@ def calibration(report: BacktestReport, out_dir: Path) -> Path:
         label=f"pass band (±{cal.tolerance:.0%})",
     )
     ax_cov.axhline(cal.nominal, color="#4f6228", linestyle="--", linewidth=1.4, label="nominal 80%")
-    bar_colour = "#1f4e79" if cal.passed else "#c0504d"
-    ax_cov.bar(["q10 to q90"], [cal.coverage], color=bar_colour, width=0.4)
-    ax_cov.annotate(
-        f"{cal.coverage:.1%}",
-        xy=(0, cal.coverage),
-        xytext=(0, 6),
-        textcoords="offset points",
-        ha="center",
-        fontsize=11,
-        fontweight="bold",
-        color=bar_colour,
+    # Both bars, always: showing only the adjusted figure would hide the defect the
+    # adjustment exists to correct.
+    labels = ["raw model"] if report.calibration_raw is None else ["raw model", "conformal"]
+    values = (
+        [cal.coverage]
+        if report.calibration_raw is None
+        else [report.calibration_raw.coverage, cal.coverage]
     )
+    colours = [
+        "#c0504d" if abs(value - cal.nominal) > cal.tolerance else "#1f4e79" for value in values
+    ]
+    ax_cov.bar(labels, values, color=colours, width=0.45)
+    for index, value in enumerate(values):
+        ax_cov.annotate(
+            f"{value:.1%}",
+            xy=(index, value),
+            xytext=(0, 6),
+            textcoords="offset points",
+            ha="center",
+            fontsize=11,
+            fontweight="bold",
+            color=colours[index],
+        )
     ax_cov.set_ylim(0, 1.0)
     _style(
         ax_cov,

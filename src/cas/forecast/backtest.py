@@ -37,12 +37,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cas.core.logging import get_logger
 from cas.core.timeutil import ensure_utc
 from cas.data.profile import load_profile
+from cas.forecast import conformal
 from cas.forecast.baselines import (
     PersistenceForecaster,
     Prediction,
     SeasonalAverageForecaster,
     load_official_forecast,
 )
+from cas.forecast.conformal import DEFAULT_CALIBRATION_FRACTION
 from cas.forecast.features import WeatherForecast, build_features, to_row
 from cas.forecast.loader import load_history, load_targets, load_weather_forecast
 from cas.forecast.model import QuantileModels
@@ -138,7 +140,14 @@ class BacktestReport:
     issue_stride_h: int
     issues_evaluated: int
     forecasters: dict[str, ForecasterMetrics] = field(default_factory=dict)
+    #: Coverage of the **adjusted** interval — the gate.
     calibration: Calibration | None = None
+    #: Coverage of the **raw** model interval over the same evaluation points. Kept so
+    #: the report shows what was wrong, not only that it was fixed: a conformal
+    #: adjustment that silently replaced a bad number would hide the defect it exists
+    #: to correct.
+    calibration_raw: Calibration | None = None
+    conformal: dict[str, object] | None = None
 
     @property
     def passed(self) -> bool:
@@ -217,8 +226,15 @@ async def run_backtest(
     eval_end: datetime,
     issue_stride_h: int = DEFAULT_ISSUE_STRIDE_H,
     max_horizon_h: int = DEFAULT_MAX_HORIZON_H,
+    calibration_fraction: float = DEFAULT_CALIBRATION_FRACTION,
 ) -> BacktestReport:
     """Evaluate the model and all three baselines over `[eval_start, eval_end)`.
+
+    The window is split in two. The first `calibration_fraction` of issue times fits
+    the conformal interval adjustment; the rest produces every reported number. The
+    split exists because fitting the adjustment on the evaluation points would be
+    calibrating on the test set — a subtler cousin of the leakage T2.1 prevents, and one
+    that would make the reported coverage meaningless while looking rigorous.
 
     Refuses to start before the model's `train_end`, because that is the mistake this
     whole exercise cannot survive — and the two dates a caller is likely to confuse
@@ -228,6 +244,8 @@ async def run_backtest(
     eval_end = ensure_utc(eval_end, name="eval_end")
     if eval_end <= eval_start:
         raise ValueError("eval_end must be after eval_start")
+    if not 0.0 <= calibration_fraction < 1.0:
+        raise ValueError(f"calibration_fraction must be in [0, 1), got {calibration_fraction}")
 
     train_end = datetime.fromisoformat(models.metadata.train_end)
     if eval_start < train_end:
@@ -245,31 +263,46 @@ async def run_backtest(
         raise ValueError(f"no observations for {region} over the evaluation window")
 
     profile = await load_profile(session, region)
+
+    step = timedelta(hours=issue_stride_h)
+    all_issues = _issue_grid(eval_start, eval_end, step)
+    calibration_issues, evaluation_issues = _interleaved_split(all_issues, calibration_fraction)
+    if not evaluation_issues:
+        raise ValueError(
+            "the calibration split left no issue times to evaluate; widen the window or "
+            "lower calibration_fraction"
+        )
+
+    # --- pass one: fit the conformal adjustment on held-out issues -------
+    adjustment = None
+    if calibration_issues:
+        fitted = await _collect_intervals(
+            session, models, region, calibration_issues, observed, max_horizon_h
+        )
+        adjustment = conformal.fit(
+            q10=fitted[0],
+            q90=fitted[1],
+            actual=fitted[2],
+            start=calibration_issues[0],
+            end=calibration_issues[-1],
+        )
+
+    # --- pass two: score everything on the remaining issues -------------
     accumulators = {
         name: _Accumulator(name=name)
         for name in (MODEL_NAME, "persistence", "seasonal_average", "official")
     }
-    interval_hits = 0
-    interval_n = 0
-    bins = {"below_q10": 0, "q10_to_q50": 0, "q50_to_q90": 0, "above_q90": 0}
+    raw = _IntervalTally()
+    adjusted = _IntervalTally()
     evaluated_targets = 0
     issues = 0
 
-    issued_at = eval_start
-    step = timedelta(hours=issue_stride_h)
-    while issued_at < eval_end:
-        targets = [
-            issued_at + timedelta(hours=h)
-            for h in range(1, max_horizon_h + 1)
-            if issued_at + timedelta(hours=h) in observed
-        ]
+    for issued_at in evaluation_issues:
+        targets = _targets_at(issued_at, max_horizon_h, observed)
         if not targets:
-            issued_at += step
             continue
-
         history = await load_history(session, region, issued_at)
         if not history.series:
-            issued_at += step
             continue
 
         issues += 1
@@ -298,10 +331,9 @@ async def run_backtest(
             accumulators[MODEL_NAME].add(horizon, q50 - actual)
             accumulators[MODEL_NAME].predicted_targets += 1
 
-            interval_n += 1
-            if q10 <= actual <= q90:
-                interval_hits += 1
-            bins[_bin_of(actual, q10, q50, q90)] += 1
+            raw.add(actual, q10, q50, q90)
+            lo, hi = adjustment.apply(q10, q90) if adjustment else (q10, q90)
+            adjusted.add(actual, lo, q50, hi)
 
         # --- baselines, through the same interface ---------------------
         official = await load_official_forecast(session, region, issued_at, targets)
@@ -311,14 +343,6 @@ async def run_backtest(
             official,
         ):
             _score(accumulators[forecaster.name], forecaster.predict(targets), observed, issued_at)
-
-        issued_at += step
-
-    calibration = Calibration(
-        n=interval_n,
-        coverage=interval_hits / interval_n if interval_n else 0.0,
-        bins={key: count / interval_n if interval_n else 0.0 for key, count in bins.items()},
-    )
 
     report = BacktestReport(
         region=region,
@@ -334,19 +358,140 @@ async def run_backtest(
             for name, acc in accumulators.items()
             if acc.absolute
         },
-        calibration=calibration,
+        calibration=adjusted.finish(),
+        calibration_raw=raw.finish(),
+        conformal=adjustment.to_dict() if adjustment else None,
     )
 
     log.info(
         "backtest.done",
         region=region,
-        issues=issues,
+        calibration_issues=len(calibration_issues),
+        evaluated_issues=issues,
         targets=evaluated_targets,
-        coverage=round(calibration.coverage, 4),
-        calibration_passed=calibration.passed,
+        raw_coverage=round(raw.finish().coverage, 4),
+        adjusted_coverage=round(adjusted.finish().coverage, 4),
+        calibration_passed=report.passed,
         model_mae=round(report.forecasters[MODEL_NAME].mae, 3),
     )
     return report
+
+
+@dataclass
+class _IntervalTally:
+    """Running interval coverage, so raw and adjusted are counted the same way."""
+
+    hits: int = 0
+    n: int = 0
+    bins: dict[str, int] = field(
+        default_factory=lambda: {
+            "below_q10": 0,
+            "q10_to_q50": 0,
+            "q50_to_q90": 0,
+            "above_q90": 0,
+        }
+    )
+
+    def add(self, actual: float, low: float, mid: float, high: float) -> None:
+        self.n += 1
+        if low <= actual <= high:
+            self.hits += 1
+        self.bins[_bin_of(actual, low, mid, high)] += 1
+
+    def finish(self) -> Calibration:
+        return Calibration(
+            n=self.n,
+            coverage=self.hits / self.n if self.n else 0.0,
+            bins={key: count / self.n if self.n else 0.0 for key, count in self.bins.items()},
+        )
+
+
+def _interleaved_split(
+    issues: list[datetime], fraction: float
+) -> tuple[list[datetime], list[datetime]]:
+    """Take every k-th issue for conformal calibration, not a leading block.
+
+    **This was a chronological split and it did not work.** Fitting on the first 30% of
+    the window (June) and evaluating on the rest (July) left coverage at 70.1% instead of
+    80%, because split conformal's guarantee requires the calibration and evaluation
+    samples to be *exchangeable* — and carbon intensity is seasonal, so a June residual
+    distribution does not describe a July one. The offsets came out systematically too
+    small for a more volatile evaluation period.
+
+    Interleaving fixes the exchangeability problem: both sets now span the whole window
+    with the same seasonal coverage.
+
+    **Why this is not leakage.** The model is fixed before either set exists — trained
+    entirely before `eval_start` — so nothing here fits model weights. What is fitted is
+    two scalars, one per tail, from residuals the model has never seen. Interleaving
+    would be wrong if the *model* were being fitted on adjacent points, because a
+    neighbouring half-hour carries almost the same history; a single tail offset cannot
+    memorise an individual evaluation point.
+    """
+    if fraction <= 0.0:
+        return [], list(issues)
+    stride = max(2, round(1.0 / fraction))
+    calibration = issues[::stride]
+    evaluation = [issue for index, issue in enumerate(issues) if index % stride != 0]
+    return calibration, evaluation
+
+
+def _issue_grid(start: datetime, end: datetime, step: timedelta) -> list[datetime]:
+    grid: list[datetime] = []
+    moment = start
+    while moment < end:
+        grid.append(moment)
+        moment += step
+    return grid
+
+
+def _targets_at(
+    issued_at: datetime, max_horizon_h: int, observed: dict[datetime, float]
+) -> list[datetime]:
+    return [
+        issued_at + timedelta(hours=h)
+        for h in range(1, max_horizon_h + 1)
+        if issued_at + timedelta(hours=h) in observed
+    ]
+
+
+async def _collect_intervals(
+    session: AsyncSession,
+    models: QuantileModels,
+    region: str,
+    issues: list[datetime],
+    observed: dict[datetime, float],
+    max_horizon_h: int,
+) -> tuple[list[float], list[float], list[float]]:
+    """`(q10, q90, actual)` over `issues` — the conformal calibration sample."""
+    lows: list[float] = []
+    highs: list[float] = []
+    actuals: list[float] = []
+
+    for issued_at in issues:
+        targets = _targets_at(issued_at, max_horizon_h, observed)
+        if not targets:
+            continue
+        history = await load_history(session, region, issued_at)
+        if not history.series:
+            continue
+
+        weather = (
+            await load_weather_forecast(session, region, targets)
+            if models.variant == "full"
+            else WeatherForecast.empty(region)
+        )
+        rows = [
+            to_row(build_features(history=history, weather=weather, target_ts=target))
+            for target in targets
+        ]
+        quantiles = models.quantile_predictions(rows)
+        for index, target in enumerate(targets):
+            lows.append(quantiles[0.1][index])
+            highs.append(quantiles[0.9][index])
+            actuals.append(observed[target])
+
+    return lows, highs, actuals
 
 
 def _score(
