@@ -83,6 +83,14 @@ src = ["src", "tests"]
 # ARCHITECTURE §4 depends on. Enforcing it mechanically beats relying on review.
 select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF", "ANN", "ASYNC", "DTZ"]
 
+[tool.ruff.lint.flake8-bugbear]
+# B008 exists because a mutable default is constructed once and shared across every
+# call. Typer's documented API is a call in an argument default — `typer.Option(...)`
+# returns a parameter *descriptor* that Typer reads at registration and never
+# mutates — so the rule's concern does not apply. Declared here rather than
+# suppressed per line, so B008 stays on everywhere it means something.
+extend-immutable-calls = ["typer.Option", "typer.Argument"]
+
 [tool.ruff.lint.per-file-ignores]
 # CONVENTIONS §2: "Tests may be looser but still typed at boundaries."
 # Full annotation coverage inside test bodies is noise, not safety.
