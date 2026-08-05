@@ -2,6 +2,11 @@
 
 `_env_file=None` everywhere: these tests must not pick up a developer's real
 `.env`, or they would pass or fail depending on whose machine they run on.
+
+That covered the file but not the environment. `CAS_*` variables still reached
+these tests, and CI setting `CAS_ENV=test` job-wide turned the defaults test red on
+the runner while it stayed green locally. `conftest.py` in this directory now clears
+them for every unit test — see the note there.
 """
 
 import pytest

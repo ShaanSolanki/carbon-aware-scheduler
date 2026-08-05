@@ -98,7 +98,13 @@ jobs:
         # Kept as a build artifact rather than sent to a third-party service: the
         # repository is private client work (D-008), and shipping it out would
         # need a token and put the code's shape in someone else's system.
-        if: always()
+        #
+        # No `if: always()`. Paired with `if-no-files-found: error` it guaranteed a
+        # second, misleading error on every earlier failure — `make cov` never runs
+        # when `make check` fails, so there is no `coverage.xml` to upload and the
+        # run reported "No files were found" on top of the real cause. The strict
+        # setting is kept: if coverage *did* run and produced nothing, that is worth
+        # failing over.
         uses: actions/upload-artifact@v4
         with:
           name: coverage
