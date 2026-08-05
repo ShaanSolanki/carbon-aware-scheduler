@@ -83,6 +83,24 @@ def _inject_context(
     return event_dict
 
 
+def _stderr_logger(*_args: str) -> structlog.WriteLogger:
+    """A writer that resolves `sys.stderr` at write time, not at configure time.
+
+    `WriteLoggerFactory(file=sys.stderr)` looks harmless — stderr outlives the
+    process — but it makes every logger hold a reference to whichever object was
+    installed when `configure_logging` ran. Anything that later swaps the stream
+    (pytest's capture, a redirect, a reloaded worker) leaves the logger writing to
+    a closed file, and then **logging itself raises** — which turns an
+    observability layer into a source of failures. Found exactly that way: an
+    `INFO` line from the source registry crashed a unit test that had nothing to
+    do with logging.
+
+    Paired with `cache_logger_on_first_use=False`, this is called per log line, so
+    the current stream always wins.
+    """
+    return structlog.WriteLogger(file=sys.stderr)
+
+
 def configure_logging(
     *,
     env: Literal["dev", "test", "prod"] = "dev",
@@ -108,7 +126,7 @@ def configure_logging(
     structlog.configure(
         processors=[*shared, renderer],
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelNamesMapping()[level]),
-        logger_factory=structlog.WriteLoggerFactory(file=sys.stderr),
+        logger_factory=_stderr_logger,
         cache_logger_on_first_use=False,
     )
 

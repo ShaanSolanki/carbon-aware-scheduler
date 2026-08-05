@@ -1,0 +1,73 @@
+{
+  "response": {
+    "total": "6",
+    "dateFormat": "YYYY-MM-DD\"T\"HH24",
+    "frequency": "hourly",
+    "description": "Hourly net generation by balancing authority and energy source",
+    "data": [
+      {
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "fueltype": "COL",
+        "type-name": "Coal",
+        "value": "100",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "fueltype": "NG",
+        "type-name": "Natural gas",
+        "value": "400",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "fueltype": "WND",
+        "type-name": "Wind",
+        "value": "300",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "fueltype": "SUN",
+        "type-name": "Solar",
+        "value": "200",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "fueltype": "OTH",
+        "type-name": "Other",
+        "value": "50",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "respondent-name": "California Independent System Operator",
+        "fueltype": "BAT",
+        "type-name": "Batteries",
+        "value": "-20",
+        "value-units": "megawatthours"
+      }
+    ]
+  },
+  "request": {
+    "command": "/v2/electricity/rto/fuel-type-data/data/",
+    "params": {
+      "frequency": "hourly",
+      "data": ["value"],
+      "facets": { "respondent": ["CISO"] }
+    }
+  },
+  "apiVersion": "2.1.8"
+}

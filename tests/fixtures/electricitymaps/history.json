@@ -1,0 +1,32 @@
+{
+  "zone": "GB",
+  "history": [
+    {
+      "zone": "GB",
+      "carbonIntensity": 231,
+      "datetime": "2026-06-30T22:00:00.000Z",
+      "updatedAt": "2026-06-30T22:45:00.000Z",
+      "emissionFactorType": "lifecycle",
+      "isEstimated": false,
+      "estimationMethod": null
+    },
+    {
+      "zone": "GB",
+      "carbonIntensity": 224,
+      "datetime": "2026-06-30T23:00:00.000Z",
+      "updatedAt": "2026-06-30T23:45:00.000Z",
+      "emissionFactorType": "lifecycle",
+      "isEstimated": true,
+      "estimationMethod": "TIME_SLICER_AVERAGE"
+    },
+    {
+      "zone": "GB",
+      "carbonIntensity": 218,
+      "datetime": "2026-07-01T00:00:00.000Z",
+      "updatedAt": "2026-07-01T00:45:12.000Z",
+      "emissionFactorType": "lifecycle",
+      "isEstimated": false,
+      "estimationMethod": null
+    }
+  ]
+}

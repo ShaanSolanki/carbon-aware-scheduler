@@ -29,18 +29,13 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
 import httpx
-from tenacity import (
-    AsyncRetrying,
-    retry_if_exception,
-    stop_after_attempt,
-    wait_exponential_jitter,
-)
 from tenacity.wait import WaitBaseT
 
 from cas.core.errors import SourceUnavailableError
 from cas.core.logging import get_logger
 from cas.core.models import WeatherObservation
 from cas.core.timeutil import ensure_utc, utcnow
+from cas.data.sources.http import JsonFetcher
 
 log = get_logger(__name__)
 
@@ -54,8 +49,6 @@ HOURLY_VARIABLES: Final = ("wind_speed_10m", "shortwave_radiation", "temperature
 #: Mandatory. See the module docstring — the default is km/h.
 WIND_SPEED_UNIT: Final = "ms"
 
-RETRYABLE_STATUS: Final = frozenset({429, 500, 502, 503, 504})
-
 #: Default region centroids, used when configuration supplies none. Overridable
 #: via `CAS_SOURCES__REGION_CENTROIDS`; a single point per region is a documented
 #: simplification for a region-wide grid.
@@ -63,12 +56,6 @@ DEFAULT_CENTROIDS: Final[dict[str, tuple[float, float]]] = {
     "UK": (54.0, -2.0),
     "IN": (22.0, 79.0),
 }
-
-
-def _is_transient(exc: BaseException) -> bool:
-    if isinstance(exc, SourceUnavailableError):
-        return exc.transient
-    return isinstance(exc, httpx.TransportError)
 
 
 class OpenMeteoSource:
@@ -84,11 +71,12 @@ class OpenMeteoSource:
         max_retries: int = 4,
         retry_wait: WaitBaseT | None = None,
     ) -> None:
-        self._client = client
-        self._centroids = dict(centroids) if centroids else dict(DEFAULT_CENTROIDS)
-        self._max_retries = max_retries
-        self._retry_wait: WaitBaseT = (
-            retry_wait if retry_wait is not None else wait_exponential_jitter(initial=0.5, max=10.0)
+        # `is not None`, not truthiness: an explicitly empty mapping means "no
+        # regions", and quietly substituting the defaults for it would make a
+        # deliberate restriction look ignored. Aligned across all three adapters.
+        self._centroids = dict(centroids) if centroids is not None else dict(DEFAULT_CENTROIDS)
+        self._http = JsonFetcher(
+            client, source_name=self.name, max_retries=max_retries, retry_wait=retry_wait
         )
 
     def supports_region(self, region: str) -> bool:
@@ -169,45 +157,9 @@ class OpenMeteoSource:
             "end_date": to_day.isoformat(),
         }
 
-        attempts = self._max_retries + 1
-        async for attempt in AsyncRetrying(
-            stop=stop_after_attempt(attempts),
-            wait=self._retry_wait,
-            retry=retry_if_exception(_is_transient),
-            reraise=True,
-        ):
-            with attempt:
-                return await self._request(url, params)
-        raise AssertionError("unreachable: AsyncRetrying either returns or raises")
-
-    async def _request(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
-        try:
-            response = await self._client.get(url, params=params)
-        except httpx.TransportError as exc:
-            raise SourceUnavailableError(
-                f"transport failure calling {url}: {exc}", transient=True, url=url
-            ) from exc
-
-        if response.status_code in RETRYABLE_STATUS:
-            raise SourceUnavailableError(
-                f"{self.name} returned {response.status_code}",
-                transient=True,
-                status=response.status_code,
-                url=url,
-            )
-        if response.status_code >= 400:
-            raise SourceUnavailableError(
-                f"{self.name} returned {response.status_code}: {response.text[:200]}",
-                transient=False,
-                status=response.status_code,
-                url=url,
-            )
-
-        payload: Any = response.json()
-        if not isinstance(payload, dict) or "hourly" not in payload:
-            raise SourceUnavailableError(
-                f"unexpected response shape from {url}", transient=False, url=url
-            )
+        payload = await self._http.get_json(url, params=params, require_key="hourly")
+        # Checked here rather than inside the fetcher: it is a contract this
+        # adapter has with its upstream, not a property of HTTP.
         _assert_units(payload, url)
         return payload
 

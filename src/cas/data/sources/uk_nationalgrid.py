@@ -27,18 +27,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 import httpx
-from tenacity import (
-    AsyncRetrying,
-    retry_if_exception,
-    stop_after_attempt,
-    wait_exponential_jitter,
-)
 from tenacity.wait import WaitBaseT
 
 from cas.core.errors import SourceUnavailableError
 from cas.core.logging import get_logger
 from cas.core.models import IntensityForecast, IntensityObservation
 from cas.core.timeutil import ensure_utc, utcnow
+from cas.data.sources.http import JsonFetcher
 
 log = get_logger(__name__)
 
@@ -56,17 +51,7 @@ PERIOD_MINUTES: Final = 30
 #: `region` value that selects the national (GB) series.
 NATIONAL_REGION: Final = "UK"
 
-#: Retryable HTTP statuses. A 4xx other than 429 is a request bug; retrying it
-#: only burns rate limit (CONVENTIONS §3).
-RETRYABLE_STATUS: Final = frozenset({429, 500, 502, 503, 504})
-
 _API_TIME_FORMAT: Final = "%Y-%m-%dT%H:%MZ"
-
-
-def _is_transient(exc: BaseException) -> bool:
-    if isinstance(exc, SourceUnavailableError):
-        return exc.transient
-    return isinstance(exc, httpx.TransportError)
 
 
 class UKNationalGridSource:
@@ -87,15 +72,9 @@ class UKNationalGridSource:
                 f"chunk_days must be between 1 and the API's {API_MAX_RANGE_DAYS}-day "
                 f"limit, got {chunk_days}"
             )
-        self._client = client
-        self._max_retries = max_retries
         self._chunk_days = chunk_days
-        # Injectable so retry behaviour can be tested without a real sleep
-        # (CONVENTIONS §5 forbids sleep() in tests). Production uses exponential
-        # backoff with jitter; jitter matters because a fleet of collectors
-        # retrying in lockstep would hammer the upstream in synchronised waves.
-        self._retry_wait: WaitBaseT = (
-            retry_wait if retry_wait is not None else wait_exponential_jitter(initial=0.5, max=10.0)
+        self._http = JsonFetcher(
+            client, source_name=self.name, max_retries=max_retries, retry_wait=retry_wait
         )
 
     @property
@@ -215,46 +194,7 @@ class UKNationalGridSource:
 
     async def _get(self, path: str) -> dict[str, Any]:
         """GET with exponential backoff and jitter on transient failures only."""
-        attempts = self._max_retries + 1
-        async for attempt in AsyncRetrying(
-            stop=stop_after_attempt(attempts),
-            wait=self._retry_wait,
-            retry=retry_if_exception(_is_transient),
-            reraise=True,
-        ):
-            with attempt:
-                return await self._request(path)
-        raise AssertionError("unreachable: AsyncRetrying either returns or raises")
-
-    async def _request(self, path: str) -> dict[str, Any]:
-        try:
-            response = await self._client.get(f"{BASE_URL}{path}")
-        except httpx.TransportError as exc:
-            raise SourceUnavailableError(
-                f"transport failure calling {path}: {exc}", transient=True, path=path
-            ) from exc
-
-        if response.status_code in RETRYABLE_STATUS:
-            raise SourceUnavailableError(
-                f"{self.name} returned {response.status_code} for {path}",
-                transient=True,
-                status=response.status_code,
-                path=path,
-            )
-        if response.status_code >= 400:
-            raise SourceUnavailableError(
-                f"{self.name} returned {response.status_code} for {path}: {response.text[:200]}",
-                transient=False,
-                status=response.status_code,
-                path=path,
-            )
-
-        payload: Any = response.json()
-        if not isinstance(payload, dict) or "data" not in payload:
-            raise SourceUnavailableError(
-                f"unexpected response shape from {path}", transient=False, path=path
-            )
-        return payload
+        return await self._http.get_json(f"{BASE_URL}{path}", label=path, require_key="data")
 
 
 # ---------------------------------------------------------------------------

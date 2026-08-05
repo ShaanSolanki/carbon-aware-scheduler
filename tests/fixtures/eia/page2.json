@@ -1,0 +1,24 @@
+{
+  "response": {
+    "total": "6",
+    "dateFormat": "YYYY-MM-DD\"T\"HH24",
+    "frequency": "hourly",
+    "data": [
+      {
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "fueltype": "NG",
+        "value": "500",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "fueltype": "WND",
+        "value": "500",
+        "value-units": "megawatthours"
+      }
+    ]
+  },
+  "apiVersion": "2.1.8"
+}

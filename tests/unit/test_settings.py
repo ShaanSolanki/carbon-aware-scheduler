@@ -170,6 +170,65 @@ class TestSecrets:
         assert _settings().redis.url.endswith("/3")
 
 
+class TestEiaDerivationParameters:
+    """Two stated thesis assumptions, overridable from the environment (T1.3).
+
+    They live in configuration for the same reason the region centroids do: T6.5
+    varies them, and a number the thesis reports should not require a code edit to
+    change.
+    """
+
+    def test_both_default_to_the_adapters_documented_values(self):
+        # None means "use the table in cas.data.sources.eia". The value is not
+        # restated in settings, so the two cannot drift apart.
+        s = _settings()
+        assert s.sources.eia_emission_factors is None
+        assert s.sources.eia_max_unattributed_share is None
+
+    def test_factors_parse_from_the_hand_editable_pair_form(self, monkeypatch):
+        monkeypatch.setenv("CAS_SOURCES__EIA_EMISSION_FACTORS", "COL:820, NG:490.5, WND:11")
+        assert _settings().sources.eia_emission_factors == {
+            "COL": 820.0,
+            "NG": 490.5,
+            "WND": 11.0,
+        }
+
+    def test_a_malformed_factor_entry_fails_loud(self, monkeypatch):
+        monkeypatch.setenv("CAS_SOURCES__EIA_EMISSION_FACTORS", "COL=820")
+        with pytest.raises(ConfigError):
+            _settings()
+
+    def test_a_negative_factor_is_refused(self, monkeypatch):
+        # A negative factor would let generation subtract emissions — arithmetic
+        # that would still produce a number, and a flattering one.
+        monkeypatch.setenv("CAS_SOURCES__EIA_EMISSION_FACTORS", "COL:-820")
+        with pytest.raises(ConfigError):
+            _settings()
+
+    def test_an_empty_factor_table_is_refused(self):
+        # It would make every US hour unattributable, i.e. silently produce no data
+        # at all rather than fail.
+        with pytest.raises(ConfigError):
+            _settings(sources={"eia_emission_factors": {}})
+
+    @pytest.mark.parametrize(
+        "knob", ["CAS_SOURCES__EIA_EMISSION_FACTORS", "CAS_SOURCES__EIA_MAX_UNATTRIBUTED_SHARE"]
+    )
+    def test_a_blank_env_var_means_unset(self, monkeypatch, knob):
+        # `.env.example` documents every optional knob as `KNOB=`. Copying that
+        # file verbatim must boot, or the documented template is the one
+        # configuration that cannot start.
+        monkeypatch.setenv(knob, "")
+        s = _settings()
+        assert s.sources.eia_emission_factors is None
+        assert s.sources.eia_max_unattributed_share is None
+
+    def test_the_unattributed_share_must_be_a_fraction(self, monkeypatch):
+        monkeypatch.setenv("CAS_SOURCES__EIA_MAX_UNATTRIBUTED_SHARE", "1.5")
+        with pytest.raises(ConfigError):
+            _settings()
+
+
 class TestCaching:
     def test_get_settings_is_cached(self):
         get_settings.cache_clear()

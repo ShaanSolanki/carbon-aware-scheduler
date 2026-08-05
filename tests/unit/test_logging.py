@@ -4,6 +4,8 @@ The correlation id is what makes the decision log usable as thesis evidence: it
 is how everything one scheduler tick did gets pulled out of a shared log.
 """
 
+import contextlib
+import io
 import json
 
 import pytest
@@ -116,3 +118,43 @@ class TestRenderedOutput:
             get_logger("test").exception("dispatch failed")
         event = json.loads(capsys.readouterr().err.strip().splitlines()[-1])
         assert "underlying cause" in event["exception"]
+
+
+class TestStreamResolution:
+    """Regression: the output stream is resolved per line, not at configure time.
+
+    `WriteLoggerFactory(file=sys.stderr)` bound the stream when
+    `configure_logging` ran, so every logger held that exact object. Anything that
+    later replaced it — pytest's capture, a redirect, a reloaded worker — left the
+    logger writing to a closed file, and the *next log call raised*. That turns the
+    observability layer into a source of outages, and it is silent until it isn't:
+    found when an `INFO` line from the source registry crashed a unit test that had
+    nothing to do with logging.
+    """
+
+    def test_a_stream_swapped_after_configuration_still_receives_lines(self, capsys):
+        configure_logging(env="prod", level="INFO")
+        get_logger("test").info("before the swap")
+
+        replacement = io.StringIO()
+        with contextlib.redirect_stderr(replacement):
+            get_logger("test").info("after the swap")
+
+        assert "after the swap" in replacement.getvalue()
+        # And nothing leaked back to the original stream.
+        assert "after the swap" not in capsys.readouterr().err
+
+    def test_logging_to_a_closed_stream_is_the_failure_being_prevented(self):
+        # Proves the mechanism rather than trusting it: a logger built once and
+        # reused would hold `closed`, and the second call would raise.
+        configure_logging(env="prod", level="INFO")
+        closed = io.StringIO()
+        closed.close()
+
+        with contextlib.redirect_stderr(closed), pytest.raises(ValueError, match="closed file"):
+            get_logger("test").info("into the void")
+
+        survivor = io.StringIO()
+        with contextlib.redirect_stderr(survivor):
+            get_logger("test").info("still working")
+        assert "still working" in survivor.getvalue()

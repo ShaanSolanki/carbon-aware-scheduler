@@ -65,6 +65,43 @@ def _as_centroid_map(value: object) -> object:
     return value
 
 
+def _blank_to_none(value: object) -> object:
+    """An empty environment variable means "unset", not "invalid".
+
+    `.env.example` documents every optional knob as `KNOB=`, so copying that file
+    verbatim has to produce a working configuration — otherwise the documented
+    template is the one thing that cannot boot.
+    """
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+def _as_float_map(value: object) -> object:
+    """Parse `COL:820,NG:490` into `{key: float}`.
+
+    Used for the EIA emission factors, which are a stated thesis assumption rather
+    than an implementation detail — they belong in configuration so the T6.5
+    sensitivity analysis can vary them without editing code.
+    """
+    if isinstance(value, str) and not value.strip():
+        return None
+    if isinstance(value, str):
+        factors: dict[str, float] = {}
+        for chunk in value.split(","):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            if ":" not in chunk:
+                raise ValueError(f"expected 'key:number' pairs, got {chunk!r}")
+            key, number = chunk.split(":", 1)
+            if not key.strip():
+                raise ValueError(f"expected 'key:number' pairs, got {chunk!r}")
+            factors[key.strip()] = float(number)
+        return factors
+    return value
+
+
 def _as_pair_map(value: object) -> object:
     """Parse `UK:uk_nationalgrid,IN:electricitymaps` into a mapping."""
     if isinstance(value, str):
@@ -151,9 +188,33 @@ class SourcesSettings(BaseModel):
     eia_api_key: SecretStr | None = None
     electricitymaps_api_key: SecretStr | None = None
 
+    #: Overrides for the EIA adapter's derivation parameters. `None` means "use the
+    #: documented defaults in `cas.data.sources.eia`", which are the values
+    #: recorded in RESULTS-CONTRACT §4. Exposed here because both are **stated
+    #: thesis assumptions** — the emission factors set every US intensity, and the
+    #: unattributed-share limit decides which hours are reported at all — and T6.5
+    #: has to vary them without editing code. The canonical tables stay in the
+    #: adapter; `core` must not import from `data`.
+    eia_emission_factors: Annotated[dict[str, float] | None, NoDecode] = None
+    eia_max_unattributed_share: float | None = Field(default=None, ge=0.0, le=1.0)
+
     _split_regions = field_validator("regions", mode="before")(_as_str_list)
     _split_map = field_validator("region_source_map", mode="before")(_as_pair_map)
     _split_centroids = field_validator("region_centroids", mode="before")(_as_centroid_map)
+    _split_factors = field_validator("eia_emission_factors", mode="before")(_as_float_map)
+    _optional_share = field_validator("eia_max_unattributed_share", mode="before")(_blank_to_none)
+
+    @field_validator("eia_emission_factors")
+    @classmethod
+    def _factors_are_physical(cls, value: dict[str, float] | None) -> dict[str, float] | None:
+        if value is None:
+            return None
+        if not value:
+            raise ValueError("an empty factor table would leave every US hour unattributable")
+        negative = {fuel: factor for fuel, factor in value.items() if factor < 0.0}
+        if negative:
+            raise ValueError(f"emission factors cannot be negative: {negative}")
+        return value
 
     @field_validator("region_centroids")
     @classmethod

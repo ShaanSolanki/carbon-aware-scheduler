@@ -1,0 +1,59 @@
+{
+  "response": {
+    "total": "6",
+    "dateFormat": "YYYY-MM-DD\"T\"HH24",
+    "frequency": "hourly",
+    "description": "Hourly net generation by balancing authority and energy source",
+    "data": [
+      {
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "fueltype": "NG",
+        "type-name": "Natural gas",
+        "value": "500",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T00",
+        "respondent": "CISO",
+        "fueltype": "WND",
+        "type-name": "Wind",
+        "value": "500",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "fueltype": "NG",
+        "type-name": "Natural gas",
+        "value": "500",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T01",
+        "respondent": "CISO",
+        "fueltype": "WND",
+        "type-name": "Wind",
+        "value": "500",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "fueltype": "NG",
+        "type-name": "Natural gas",
+        "value": "500",
+        "value-units": "megawatthours"
+      },
+      {
+        "period": "2026-07-01T02",
+        "respondent": "CISO",
+        "fueltype": "WND",
+        "type-name": "Wind",
+        "value": "500",
+        "value-units": "megawatthours"
+      }
+    ]
+  },
+  "apiVersion": "2.1.8"
+}
