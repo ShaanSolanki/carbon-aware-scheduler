@@ -220,7 +220,14 @@ class JobRow(Base):
     updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
 
     __table_args__ = (
-        CheckConstraint("deadline > submitted_at", name="ck_jobs_deadline_after_submit"),
+        # REJECTED is exempt: admission's first check is "deadline in the future, else
+        # REJECTED", so the row recording that rejection necessarily has a past deadline.
+        # Every state the guard or the solver can see is still bound (migration
+        # d5a9c31e8f42).
+        CheckConstraint(
+            "state = 'REJECTED' OR deadline > submitted_at",
+            name="ck_jobs_deadline_after_submit",
+        ),
         CheckConstraint("duration_est_s > 0", name="ck_jobs_duration_positive"),
         CheckConstraint("cpu_cores > 0", name="ck_jobs_cores_positive"),
         CheckConstraint("mem_gb > 0", name="ck_jobs_mem_positive"),

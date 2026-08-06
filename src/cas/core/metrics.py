@@ -14,7 +14,7 @@ also checks the label names are what a dashboard would query.
 
 from __future__ import annotations
 
-from prometheus_client import Counter, Gauge
+from prometheus_client import Counter, Gauge, Histogram
 
 # ---------------------------------------------------------------------------
 # M1 — collector
@@ -60,6 +60,30 @@ INTENSITY_TIER = Counter(
 a claim about a grid nobody observed, so which tier answered has to be countable —
 and a rising `profile` count is the signal that a reported number is drifting away
 from measurement (CONVENTIONS §10)."""
+
+# ---------------------------------------------------------------------------
+# M3 — admission
+# ---------------------------------------------------------------------------
+
+JOB_ADMISSIONS = Counter(
+    "cas_job_admissions_total",
+    "Submissions by outcome and, when rejected, by reason.",
+    ["outcome", "reason"],
+)
+"""Rejections are labelled by reason because the thesis has to be able to state them.
+"Zero deadline violations" reads very differently beside a large pile of rejections, and
+a system that achieves the former by quietly doing the latter has not solved anything —
+so the two numbers must be reportable together (ARCHITECTURE §5)."""
+
+JOB_MARGIN = Histogram(
+    "cas_job_margin_seconds",
+    "Safety margin applied at admission, in seconds.",
+    buckets=(900, 1800, 3600, 7200, 10800, 14400),
+)
+"""The margin is a reported thesis parameter, so its *distribution* matters, not just its
+formula. A histogram piled entirely at the 14400s bucket means every job is getting
+`MAX_MARGIN` — the forecast is unreachable or uncalibrated — and the scheduler has lost
+most of its room to move work without anything else failing (D-027)."""
 
 #: Emitted when a poll is refused because the source's breaker is open. Kept
 #: distinct from `failed` so a dashboard can tell "the source is down" from "we
