@@ -104,6 +104,10 @@ class BuiltModel:
     variables: dict[UUID, dict[int, cp_model.IntVar]]
     #: `job_id -> slot index -> forecast emissions in gCO2eq`. Unscaled.
     costs: dict[UUID, dict[int, float]]
+    #: The forecast the model was built from, kept so an audit row can record the
+    #: intensity a placement was chosen against. Without it the stored reasoning says what
+    #: was chosen but not what made it the cheaper option.
+    intensity: Mapping[int, float]
     #: Jobs with no feasible slot in this horizon. **Not an error and not dropped work** —
     #: they stay queued and the Safety Guard governs them (ARCHITECTURE §7).
     unplaceable: tuple[UUID, ...]
@@ -200,6 +204,7 @@ def build_model(
         grid=grid,
         variables=variables,
         costs=costs,
+        intensity=intensity,
         unplaceable=tuple(unplaceable),
         scale=scale,
     )

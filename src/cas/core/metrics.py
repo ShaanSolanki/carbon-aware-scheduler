@@ -107,6 +107,17 @@ SOLVER_RUNS = Counter(
 capacity crisis; `UNKNOWN` is a timeout with nothing found. A single success/failure
 counter would collapse the one distinction an operator most needs."""
 
+SCHEDULER_TICKS = Counter(
+    "cas_scheduler_ticks_total",
+    "Re-optimisation ticks by outcome.",
+    ["outcome"],
+)
+"""`skipped_locked` is a normal outcome — two schedulers running is a supported
+configuration and one of them skipping is the lock working. `no_forecast` is not: it means
+the queue is being left to first-come-first-served, which is the baseline this project
+argues against, so a rising count is the signal that the carbon result is quietly
+degrading (ARCHITECTURE §11)."""
+
 #: Emitted when a poll is refused because the source's breaker is open. Kept
 #: distinct from `failed` so a dashboard can tell "the source is down" from "we
 #: stopped asking", which are different operational situations.
