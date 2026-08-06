@@ -40,6 +40,7 @@ in this system that is never traded for a carbon saving (ARCHITECTURE §7).
 
 from __future__ import annotations
 
+import math
 from datetime import timedelta
 
 from cas.core.settings import GuardSettings
@@ -58,6 +59,15 @@ def forecast_sigma(*, q10: float, q90: float) -> float:
     would produce a *negative* sigma that quietly shrinks the margin — the single
     direction in which this function can cause a missed deadline. So it raises.
     """
+    if not (math.isfinite(q10) and math.isfinite(q90)):
+        # NaN or infinity from a broken model. Returning NaN would propagate silently into
+        # `timedelta`, which raises deep inside the guard's tick — found by T3.9's
+        # corrupted-forecast case, which crashed the guard rather than degrading it. The
+        # conservative answer belongs here, at the point the bad value arrives.
+        raise ValueError(
+            f"forecast interval is not finite: q10={q10}, q90={q90}. "
+            "A non-finite sigma cannot size a margin."
+        )
     if q90 < q10:
         raise ValueError(
             f"forecast interval is inverted: q10={q10} exceeds q90={q90}. "
@@ -80,11 +90,17 @@ def safety_margin(*, sigma: float, level: float, guard: GuardSettings) -> timede
     if sigma < 0:
         raise ValueError(f"sigma cannot be negative, got {sigma}")
 
-    if level <= 0:
+    if not (math.isfinite(sigma) and math.isfinite(level)) or level <= 0:
+        # A non-finite or non-positive level means the forecast is degenerate. Every one
+        # of those cases gets the most conservative answer rather than an exception,
+        # because this runs inside the guard's tick and an exception there stops the
+        # component that protects every deadline (T3.9, corrupted-forecast case).
         return max_margin(guard)
 
-    relative = sigma / level
-    return _clamp(timedelta(hours=guard.k * relative), guard)
+    margin = timedelta(hours=guard.k * (sigma / level))
+    if not math.isfinite(margin.total_seconds()):
+        return max_margin(guard)
+    return _clamp(margin, guard)
 
 
 def max_margin(guard: GuardSettings) -> timedelta:

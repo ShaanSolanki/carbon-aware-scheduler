@@ -38,6 +38,7 @@ a real failure — something the guard tried and could not release.
 from __future__ import annotations
 
 import asyncio
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -206,12 +207,19 @@ class DeadlineGuard:
         spreads: list[tuple[float, float, float]] = []
         for point in response.points:
             q10, q50, q90 = point.get("q10"), point.get("q50"), point.get("q90")
-            if (
+            if not (
                 isinstance(q10, int | float)
                 and isinstance(q50, int | float)
                 and isinstance(q90, int | float)
             ):
-                spreads.append((float(q10), float(q50), float(q90)))
+                continue
+            values = (float(q10), float(q50), float(q90))
+            # Non-finite, negative or inverted values are a broken model, not a forecast.
+            # Filtered here rather than allowed through to `forecast_sigma`, so one bad
+            # point costs a point rather than the whole tick — a guard that raises stops
+            # protecting every deadline after it (T3.9).
+            if all(math.isfinite(v) and v >= 0 for v in values) and values[0] <= values[2]:
+                spreads.append(values)
         if not spreads:
             # An uncalibrated model returns points with no interval. There is no
             # uncertainty measurement to scale, so the margin cannot be narrowed.

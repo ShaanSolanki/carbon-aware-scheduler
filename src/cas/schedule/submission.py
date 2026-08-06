@@ -20,6 +20,7 @@ worse still. So an unreachable forecast yields `MAX_MARGIN` and the submission p
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -211,7 +212,32 @@ class SubmissionService:
             )
             return max_margin(self._guard)
 
+        if not _usable_interval(q10, q50, q90):
+            # Non-finite, negative or inverted quantiles are a broken model, not a
+            # forecast. Checked here rather than left to `forecast_sigma` to raise,
+            # because that exception would reject a perfectly admissible job over a model
+            # fault — and every failure on this path already has the same conservative
+            # answer. Found by T3.9's corrupted-forecast case.
+            log.warning(
+                "submission.forecast_unusable",
+                region=region,
+                q10=q10,
+                q50=q50,
+                q90=q90,
+                action="applying MAX_MARGIN",
+            )
+            return max_margin(self._guard)
+
         return safety_margin(sigma=forecast_sigma(q10=q10, q90=q90), level=q50, guard=self._guard)
+
+
+def _usable_interval(q10: float, q50: float, q90: float) -> bool:
+    """Whether a quantile triple can size a margin at all."""
+    return (
+        all(math.isfinite(value) for value in (q10, q50, q90))
+        and all(value >= 0 for value in (q10, q50, q90))
+        and q10 <= q90
+    )
 
 
 def _point_near(

@@ -24,6 +24,7 @@ is precisely the coupling ARCHITECTURE §7 forbids.
 from __future__ import annotations
 
 import asyncio
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -195,10 +196,30 @@ class SchedulerLoop:
             return {}
 
         points: dict[datetime, float] = {}
+        dropped = 0
         for point in response.points:
             raw_ts, q50 = point.get("ts"), point.get("q50")
-            if isinstance(raw_ts, str) and isinstance(q50, int | float):
-                points[datetime.fromisoformat(raw_ts)] = float(q50)
+            if not (isinstance(raw_ts, str) and isinstance(q50, int | float)):
+                continue
+            value = float(q50)
+            if not math.isfinite(value) or value < 0:
+                # NaN, infinity or a negative intensity is a broken model, not a clean
+                # grid. Dropped rather than clamped: a slot with no usable forecast is
+                # excluded from the model entirely (T3.3), which is honest, whereas
+                # clamping a NaN to zero would make it the most attractive slot on the
+                # grid and pull every job into it.
+                dropped += 1
+                continue
+            points[datetime.fromisoformat(raw_ts)] = value
+
+        if dropped:
+            log.warning(
+                "scheduler.forecast_points_dropped",
+                region=self._region,
+                dropped=dropped,
+                kept=len(points),
+                reason="non-finite or negative intensity",
+            )
         return intensity_by_slot(grid, points)
 
     def _to_solver_job(self, row: JobRow, *, now: datetime) -> SolverJob:
