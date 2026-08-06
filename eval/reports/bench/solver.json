@@ -1,0 +1,23 @@
+{
+  "headroom": 5.0,
+  "jobs": 500,
+  "max_s": 3.003245200001402,
+  "mean_s": 1.6757854950017645,
+  "meets_target": false,
+  "p50_s": 1.605736799989245,
+  "p95_s": 2.031387300012284,
+  "p99_s": 3.003245200001402,
+  "pruning_ratio": 0.797,
+  "runs": 20,
+  "seed": 20260806,
+  "slots": 48,
+  "statuses": {
+    "OPTIMAL": 20
+  },
+  "symmetry_groups": 24,
+  "target_s": 2.0,
+  "time_limit_s": 10.0,
+  "variables": 4873,
+  "variables_unpruned": 24000,
+  "workers": 11
+}

@@ -36,6 +36,7 @@ and costs the solver nothing.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -112,6 +113,9 @@ class BuiltModel:
     #: they stay queued and the Safety Guard governs them (ARCHITECTURE §7).
     unplaceable: tuple[UUID, ...]
     scale: int
+    #: How many groups of interchangeable jobs symmetry breaking collapsed. Reported so
+    #: T3.8 can tell a search that got faster from a model that got smaller.
+    symmetry_groups: int = 0
 
     @property
     def placeable(self) -> tuple[UUID, ...]:
@@ -197,6 +201,7 @@ def build_model(
 
     _add_exactly_one(model, variables)
     _add_capacity(model, jobs, variables, grid=grid, capacity=capacity)
+    symmetry_groups = _add_symmetry_breaking(model, jobs, variables)
     _add_objective(model, costs, variables, scale=scale)
 
     return BuiltModel(
@@ -207,6 +212,7 @@ def build_model(
         intensity=intensity,
         unplaceable=tuple(unplaceable),
         scale=scale,
+        symmetry_groups=symmetry_groups,
     )
 
 
@@ -263,6 +269,71 @@ def _add_capacity(
         )
 
 
+def _add_symmetry_breaking(
+    model: cp_model.CpModel,
+    jobs: list[SolverJob],
+    variables: dict[UUID, dict[int, cp_model.IntVar]],
+) -> int:
+    """Order interchangeable jobs by start slot. Returns the number of groups constrained.
+
+    **The biggest single win available to this formulation** (T3.8 remedy 2), and the
+    reason is combinatorial rather than incidental. Two jobs with the same resources, the
+    same energy and the same feasible slots are indistinguishable: any plan that puts A at
+    03:00 and B at 05:00 has an identical twin with them swapped, at exactly the same cost.
+    CP-SAT cannot tell those apart, so it explores both — and for a group of `k` such jobs
+    there are `k!` equivalent plans it may work through before proving any of them optimal.
+    Real batch queues are full of these: a 500-task array job is 500 identical jobs.
+
+    Requiring `start(A) <= start(B) <= ...` within each group keeps exactly one member of
+    each equivalence class. **It cannot change the optimum** — every excluded plan has a
+    surviving permutation with the same objective — which is what makes this safe to apply
+    to a model whose answer the thesis reports.
+
+    Grouped on the *feasible slot set* rather than on the raw deadline, because that is
+    what the model actually sees. Two jobs with deadlines a minute apart that prune to the
+    same slots are interchangeable to the solver even though their specs differ.
+    """
+    groups: dict[tuple[object, ...], list[UUID]] = {}
+    for job in jobs:
+        slots = variables.get(job.job_id)
+        if slots is None:
+            continue
+        key = (
+            job.cpu_cores,
+            job.mem_gb,
+            job.duration_h,
+            round(job.energy_kwh, 9),
+            tuple(sorted(slots)),
+        )
+        groups.setdefault(key, []).append(job.job_id)
+
+    constrained = 0
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        # One integer per member holding its chosen slot index. Cheaper than pairwise
+        # boolean implications, which for a group of 500 would be a quarter of a million
+        # constraints.
+        starts = []
+        for job_id in members:
+            slots = variables[job_id]
+            indices = sorted(slots)
+            start = model.new_int_var(indices[0], indices[-1], f"start_{job_id}")
+            model.add(start == sum(index * slots[index] for index in indices))
+            starts.append(start)
+        for earlier, later in itertools.pairwise(starts):
+            model.add(earlier <= later)
+        constrained += 1
+
+    if constrained:
+        log.info(
+            "solver.symmetry_broken",
+            groups=constrained,
+            jobs=sum(len(m) for m in groups.values() if len(m) > 1),
+        )
+    return constrained
+
+
 def _add_objective(
     model: cp_model.CpModel,
     costs: dict[UUID, dict[int, float]],
@@ -283,15 +354,20 @@ def _add_objective(
 
 
 def _assert_scale_is_adequate(costs: dict[UUID, dict[int, float]], *, scale: int) -> None:
-    """Refuse to build a model whose rounding can outweigh what it is choosing between.
+    """Refuse to build a model whose rounding can flip a placement.
 
-    Each term rounds by at most half a scaled unit, so a plan of `n` jobs carries at most
-    `n / (2 * scale)` gCO2eq of error. If that approaches the smallest real difference
-    between two slots for any job, the solver's choice is being made by rounding rather
-    than by carbon — and the resulting plan would look every bit as deliberate as a good
-    one.
+    The quantity that matters is **per-decision**, not the total objective error, and the
+    distinction is easy to get backwards. Choosing between two slots for one job compares
+    two rounded coefficients, so rounding can move that comparison by at most `1 / scale`
+    gCO2eq. Every other job's rounding shifts the objective by the same amount whichever
+    slot this job takes, so it cannot change which slot wins.
 
-    A job whose slots all cost the same contributes no spread and is skipped: that is a
+    Summing the error over all `n` terms — `n / (2 * scale)` — describes how uncertain the
+    *reported total* is, which is worth knowing but is not a correctness condition. Gating
+    on it makes the check tighten as the queue grows and refuse perfectly sound models: at
+    500 jobs it rejects a scale that resolves every real difference a thousand times over.
+
+    A job whose slots all cost the same contributes no spread and is skipped. That is a
     flat forecast, where every placement genuinely is equally good, not a precision
     problem.
     """
@@ -304,17 +380,18 @@ def _assert_scale_is_adequate(costs: dict[UUID, dict[int, float]], *, scale: int
     if not meaningful:
         return
 
-    worst_error = len(costs) / (2.0 * scale)
+    per_decision_error = 1.0 / scale
     smallest_spread = min(meaningful)
-    if worst_error > MAX_ROUNDING_SHARE * smallest_spread:
+    if per_decision_error > MAX_ROUNDING_SHARE * smallest_spread:
         raise SolverError(
-            f"objective scale {scale} is too coarse: rounding {len(costs)} terms can shift "
-            f"the objective by up to {worst_error:.4g} gCO2eq, against a smallest "
-            f"per-job spread of {smallest_spread:.4g} gCO2eq. The plan would be chosen by "
-            "rounding rather than by carbon. Raise SCALE.",
+            f"objective scale {scale} is too coarse: rounding can move a single job's "
+            f"slot comparison by up to {per_decision_error:.4g} gCO2eq, against a "
+            f"smallest per-job spread of {smallest_spread:.4g} gCO2eq. The plan would be "
+            "chosen by rounding rather than by carbon. Raise SCALE.",
             scale=scale,
-            worst_rounding_gco2=worst_error,
+            per_decision_rounding_gco2=per_decision_error,
             smallest_spread_gco2=smallest_spread,
+            objective_rounding_gco2=len(costs) / (2.0 * scale),
             jobs=len(costs),
         )
 

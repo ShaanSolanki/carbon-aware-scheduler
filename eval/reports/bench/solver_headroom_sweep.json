@@ -1,0 +1,100 @@
+{
+  "levels": [
+    {
+      "headroom": 2.5,
+      "jobs": 500,
+      "max_s": 2.165200699993875,
+      "mean_s": 2.112832319995505,
+      "meets_target": false,
+      "p50_s": 2.1293317999952706,
+      "p95_s": 2.165200699993875,
+      "p99_s": 2.165200699993875,
+      "runs": 5,
+      "seed": 20260806,
+      "slots": 48,
+      "statuses": {
+        "FEASIBLE": 1,
+        "UNKNOWN": 4
+      },
+      "symmetry_groups": 28,
+      "target_s": 2.0,
+      "time_limit_s": 2.0,
+      "usable_runs": 1,
+      "variables": 4786,
+      "variables_unpruned": 24000,
+      "workers": 11
+    },
+    {
+      "headroom": 3.5,
+      "jobs": 500,
+      "max_s": 2.1667202999960864,
+      "mean_s": 2.1218987200030823,
+      "meets_target": false,
+      "p50_s": 2.1034936000069138,
+      "p95_s": 2.1667202999960864,
+      "p99_s": 2.1667202999960864,
+      "runs": 5,
+      "seed": 20260806,
+      "slots": 48,
+      "statuses": {
+        "FEASIBLE": 2,
+        "UNKNOWN": 3
+      },
+      "symmetry_groups": 28,
+      "target_s": 2.0,
+      "time_limit_s": 2.0,
+      "usable_runs": 2,
+      "variables": 4786,
+      "variables_unpruned": 24000,
+      "workers": 11
+    },
+    {
+      "headroom": 5.0,
+      "jobs": 500,
+      "max_s": 1.8258800000039628,
+      "mean_s": 1.6788591400021686,
+      "meets_target": true,
+      "p50_s": 1.7140920000092592,
+      "p95_s": 1.8258800000039628,
+      "p99_s": 1.8258800000039628,
+      "runs": 5,
+      "seed": 20260806,
+      "slots": 48,
+      "statuses": {
+        "OPTIMAL": 5
+      },
+      "symmetry_groups": 28,
+      "target_s": 2.0,
+      "time_limit_s": 2.0,
+      "usable_runs": 5,
+      "variables": 4786,
+      "variables_unpruned": 24000,
+      "workers": 11
+    },
+    {
+      "headroom": 8.0,
+      "jobs": 500,
+      "max_s": 0.7980603000032715,
+      "mean_s": 0.7161208400008036,
+      "meets_target": true,
+      "p50_s": 0.6816148000070825,
+      "p95_s": 0.7980603000032715,
+      "p99_s": 0.7980603000032715,
+      "runs": 5,
+      "seed": 20260806,
+      "slots": 48,
+      "statuses": {
+        "OPTIMAL": 5
+      },
+      "symmetry_groups": 28,
+      "target_s": 2.0,
+      "time_limit_s": 2.0,
+      "usable_runs": 5,
+      "variables": 4786,
+      "variables_unpruned": 24000,
+      "workers": 11
+    }
+  ],
+  "target_s": 2.0,
+  "threshold_headroom": 5.0
+}
