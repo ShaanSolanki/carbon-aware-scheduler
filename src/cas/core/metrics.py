@@ -146,6 +146,25 @@ GUARD_INVARIANT_VIOLATIONS = Counter(
 so it is a counter rather than a log line: a log can be missed, a counter is queryable and
 a test can assert on it (ARCHITECTURE §7, T3.9)."""
 
+# ---------------------------------------------------------------------------
+# M6 — dispatch
+# ---------------------------------------------------------------------------
+
+DISPATCH_ATTEMPTS = Counter(
+    "cas_dispatch_attempts_total",
+    "Dispatch attempts by outcome. Retries are counted individually.",
+    ["outcome"],
+)
+"""Counted **separately from deadline violations**, and that separation is the point
+(RESULTS-CONTRACT §5). A scheduler that released every job on time into an executor
+refusing all of them would score a perfect deadline record while running nothing, so the
+thesis has to be able to report the two numbers side by side."""
+
+DISPATCH_FAILURES = Counter(
+    "cas_dispatch_failures_total",
+    "Jobs the executor would not take after every retry.",
+)
+
 #: Emitted when a poll is refused because the source's breaker is open. Kept
 #: distinct from `failed` so a dashboard can tell "the source is down" from "we
 #: stopped asking", which are different operational situations.

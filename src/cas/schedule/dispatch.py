@@ -18,8 +18,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
+
+
+class ExecutionState(StrEnum):
+    """What the executor says about work it accepted.
+
+    Deliberately *not* `JobState`. The scheduler's lifecycle includes states no executor
+    knows about (QUEUED, SCHEDULED, REJECTED), and an executor that could return them
+    would be able to drive the scheduler's state machine from outside. Mapping happens in
+    one place, where it can be read.
+    """
+
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+    #: The executor has no record of this handle. Distinct from FAILED: a job it never
+    #: heard of and a job it ran and lost are different problems.
+    UNKNOWN = "UNKNOWN"
 
 
 @dataclass(frozen=True)
@@ -57,8 +76,29 @@ class DispatchResult:
     dispatched_at: datetime | None = None
 
 
+@dataclass(frozen=True)
+class ExecutionStatus:
+    """A poll answer: where the work is, and when it actually ran.
+
+    `started_at` and `finished_at` are the executor's **measured** times, not the
+    scheduler's plan. The whole emissions calculation integrates over the interval a job
+    really occupied, so a figure derived from when it was *supposed* to run would be a
+    claim about the schedule rather than about the grid (ARCHITECTURE §8).
+    """
+
+    state: ExecutionState
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    exit_code: int | None = None
+    error: str | None = None
+
+    @property
+    def terminal(self) -> bool:
+        return self.state in {ExecutionState.SUCCEEDED, ExecutionState.FAILED}
+
+
 class Dispatcher(Protocol):
-    """Releases a job to whatever actually runs it.
+    """Releases a job to whatever actually runs it, and reports back on it.
 
     A Protocol rather than a base class so that a test double, the local executor (T3.7),
     and the Kubernetes dispatcher (M6) are interchangeable without a shared ancestor. The
@@ -71,5 +111,26 @@ class Dispatcher(Protocol):
         Implementations are expected to be idempotent per `job_id` where the executor
         allows it: a retried dispatch after an ambiguous failure must not start the work
         twice.
+        """
+        ...
+
+    async def poll(self, handle: str) -> ExecutionStatus:
+        """Where the work behind `handle` has got to.
+
+        Returns `UNKNOWN` rather than raising for a handle the executor does not
+        recognise, so a restarted scheduler polling handles it no longer owns degrades to
+        a reportable state instead of an exception loop.
+        """
+        ...
+
+    async def release(self, handle: str) -> None:
+        """The scheduler is finished with `handle`; free whatever it holds.
+
+        Part of the Protocol rather than an implementation detail because every executor
+        holds *something* per job — a subprocess transport locally, a watch or an
+        informer entry in Kubernetes — and without a defined end to the handle's life a
+        long-running scheduler accumulates one of them for every job it has ever run.
+
+        Must be safe to call on an unknown or already-released handle.
         """
         ...

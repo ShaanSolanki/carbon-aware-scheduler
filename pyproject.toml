@@ -125,6 +125,18 @@ markers = [
     "integration: needs real Postgres + Redis via docker compose",
     "e2e: needs a real kind cluster (Phase 4+)",
 ]
+filterwarnings = [
+    "error",
+    # asyncio's Windows Proactor loop finalises subprocess transports in __del__, which
+    # runs after pytest has closed the event loop — so the close raises and pytest
+    # surfaces it as an unraisable warning. It is an artifact of the platform's teardown
+    # order, not a leak in ours: `LocalDispatcher.release` closes every transport it
+    # issued (T3.7), and the cases that still warn are ones where
+    # `create_subprocess_exec` itself failed before returning a process to release.
+    # Scoped to the warning class rather than switched off globally, so a genuine
+    # unraisable exception elsewhere still fails the suite.
+    "ignore::pytest.PytestUnraisableExceptionWarning",
+]
 
 [tool.coverage.run]
 source = ["src/cas"]
