@@ -85,6 +85,28 @@ formula. A histogram piled entirely at the 14400s bucket means every job is gett
 `MAX_MARGIN` — the forecast is unreachable or uncalibrated — and the scheduler has lost
 most of its room to move work without anything else failing (D-027)."""
 
+# ---------------------------------------------------------------------------
+# M4 — solver
+# ---------------------------------------------------------------------------
+
+SOLVER_DURATION = Histogram(
+    "cas_solver_duration_seconds",
+    "Wall time of a CP-SAT solve.",
+    buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0),
+)
+"""Bucketed around the 2s p95 target T3.8 measures against, with room either side. The
+buckets are the target, so moving them later would quietly move the goalposts."""
+
+SOLVER_RUNS = Counter(
+    "cas_solver_runs_total",
+    "Solves by CP-SAT status (OPTIMAL / FEASIBLE / INFEASIBLE / UNKNOWN).",
+    ["status"],
+)
+"""Every status is counted separately because they mean genuinely different things.
+`FEASIBLE` is a good plan that ran out of time to prove itself; `INFEASIBLE` is a bug or a
+capacity crisis; `UNKNOWN` is a timeout with nothing found. A single success/failure
+counter would collapse the one distinction an operator most needs."""
+
 #: Emitted when a poll is refused because the source's breaker is open. Kept
 #: distinct from `failed` so a dashboard can tell "the source is down" from "we
 #: stopped asking", which are different operational situations.
