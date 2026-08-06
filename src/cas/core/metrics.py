@@ -118,6 +118,34 @@ the queue is being left to first-come-first-served, which is the baseline this p
 argues against, so a rising count is the signal that the carbon result is quietly
 degrading (ARCHITECTURE §11)."""
 
+# ---------------------------------------------------------------------------
+# M5 — Deadline Safety Guard
+# ---------------------------------------------------------------------------
+
+GUARD_TICKS = Counter(
+    "cas_guard_ticks_total",
+    "Guard ticks by outcome (clean / forced / violation / error).",
+    ["outcome"],
+)
+
+GUARD_FORCED_DISPATCHES = Counter(
+    "cas_guard_forced_dispatches_total",
+    "Jobs released by the guard because their slack ran out, by executor acceptance.",
+    ["accepted"],
+)
+"""A forced dispatch is the guard working, not the system failing — it means a job reached
+its bound before a cleaner window arrived. But a *rising* rate means margins are too wide
+or deadlines too tight for the scheduler to find anything, and the carbon result is
+collapsing towards first-come-first-served without any component reporting an error."""
+
+GUARD_INVARIANT_VIOLATIONS = Counter(
+    "cas_guard_invariant_violations_total",
+    "Jobs found QUEUED or SCHEDULED past latest_safe_start after the guard's dispatch pass.",
+)
+"""**This must stay at zero.** It is the single number behind the project's central claim,
+so it is a counter rather than a log line: a log can be missed, a counter is queryable and
+a test can assert on it (ARCHITECTURE §7, T3.9)."""
+
 #: Emitted when a poll is refused because the source's breaker is open. Kept
 #: distinct from `failed` so a dashboard can tell "the source is down" from "we
 #: stopped asking", which are different operational situations.
