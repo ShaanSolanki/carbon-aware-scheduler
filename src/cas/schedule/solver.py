@@ -37,7 +37,7 @@ and costs the solver nothing.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -80,6 +80,17 @@ class SolverJob:
     cpu_cores: float
     mem_gb: float
     energy_kwh: float
+
+    # --- multi-region (T4.1). Defaulted, so every single-region caller is unaffected. ---
+
+    #: Where the job's data already is. Only meaningful when multi-region is enabled.
+    home_region: str = ""
+    #: Whether the caller has said this job may run elsewhere. **Opt-in**: relocating work
+    #: without permission moves someone's data across a border they may not be allowed to
+    #: cross, and no carbon saving justifies that.
+    region_flexible: bool = False
+    #: Input data that would have to follow the job. Drives the transfer cost model.
+    input_data_gb: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -342,7 +353,7 @@ def _add_objective(
     scale: int,
 ) -> None:
     """Minimise total scaled forecast emissions, after checking the scale is adequate."""
-    _assert_scale_is_adequate(costs, scale=scale)
+    assert_scale_is_adequate((job_costs.values() for job_costs in costs.values()), scale=scale)
 
     terms = [
         round(costs[job_id][index] * scale) * var
@@ -353,8 +364,12 @@ def _add_objective(
         model.minimize(sum(terms))
 
 
-def _assert_scale_is_adequate(costs: dict[UUID, dict[int, float]], *, scale: int) -> None:
+def assert_scale_is_adequate(cost_groups: Iterable[Iterable[float]], *, scale: int) -> None:
     """Refuse to build a model whose rounding can flip a placement.
+
+    Takes one group of candidate costs per job, deliberately not the whole `costs` mapping:
+    the multi-region builder (T4.1) keys its costs on `(slot, region)` rather than on a
+    slot index, and the check cares about nothing but the numbers.
 
     The quantity that matters is **per-decision**, not the total objective error, and the
     distinction is easy to get backwards. Choosing between two slots for one job compares
@@ -371,11 +386,8 @@ def _assert_scale_is_adequate(costs: dict[UUID, dict[int, float]], *, scale: int
     flat forecast, where every placement genuinely is equally good, not a precision
     problem.
     """
-    spreads = [
-        max(job_costs.values()) - min(job_costs.values())
-        for job_costs in costs.values()
-        if len(job_costs) > 1
-    ]
+    groups = [list(group) for group in cost_groups]
+    spreads = [max(group) - min(group) for group in groups if len(group) > 1]
     meaningful = [spread for spread in spreads if spread > 0]
     if not meaningful:
         return
@@ -391,8 +403,8 @@ def _assert_scale_is_adequate(costs: dict[UUID, dict[int, float]], *, scale: int
             scale=scale,
             per_decision_rounding_gco2=per_decision_error,
             smallest_spread_gco2=smallest_spread,
-            objective_rounding_gco2=len(costs) / (2.0 * scale),
-            jobs=len(costs),
+            objective_rounding_gco2=len(groups) / (2.0 * scale),
+            jobs=len(groups),
         )
 
 

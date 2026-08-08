@@ -296,7 +296,16 @@ class SchedulerSettings(BaseModel):
     solver_time_limit_s: float = Field(default=5.0, gt=0)
     capacity_cores: int = Field(default=64, ge=1)
     capacity_mem_gb: int = Field(default=256, ge=1)
+
+    #: Off by default, deliberately. Phase 3's single-region behaviour is the proven,
+    #: measured one; multi-region routes to an entirely separate model builder so that
+    #: turning this off is a guarantee rather than a hope (T4.1).
     enable_multi_region: bool = False
+    #: Energy to move a gigabyte between regions, kWh. A stated assumption carrying a
+    #: sensitivity analysis, not a measurement — see `cas.schedule.transfer`.
+    transfer_kwh_per_gb: float = Field(default=0.06, gt=0)
+    #: Assumed inter-region bandwidth, gigabits per second.
+    transfer_bandwidth_gbps: float = Field(default=1.0, gt=0)
 
 
 class GuardSettings(BaseModel):

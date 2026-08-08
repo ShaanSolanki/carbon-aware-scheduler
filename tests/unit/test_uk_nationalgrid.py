@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 import pytest
 import respx
+from freezegun import freeze_time
 from tenacity import wait_none
 
 from cas.core.errors import SourceUnavailableError
@@ -345,6 +346,24 @@ class TestRegional:
         assert series == []
 
 
+#: A moment inside `forecast_fw48h.json`'s window, which runs 2026-08-05 02:30Z to
+#: 2026-08-07 02:30Z.
+#:
+#: **The clock has to be frozen here, and the reason is a bug this suite already had.**
+#: `fetch_forecast` drops periods whose start is already behind `now` — deliberately, and
+#: `test_periods_already_in_the_past_are_excluded` is what pins that behaviour. But the
+#: fixture holds fixed dates, so once the real calendar passed 2026-08-07 *every* period
+#: became past, the adapter correctly returned nothing, and the test failed on a clean
+#: checkout with no code change at all. A test that decays with the date is worse than no
+#: test: it fails for a reason unrelated to the change in front of you, and it teaches
+#: people to ignore red.
+#:
+#: 03:00 is chosen so the 02:30 period is genuinely behind us — the exclusion test needs
+#: something to exclude — while the remaining 95 are genuinely ahead.
+FORECAST_NOW = datetime(2026, 8, 5, 3, 0, tzinfo=UTC)
+
+
+@freeze_time(FORECAST_NOW)
 class TestForecast:
     @respx.mock
     async def test_forward_forecast_is_stamped_with_when_it_was_issued(
@@ -376,6 +395,11 @@ class TestForecast:
 
         assert forecasts is not None
         assert all(f.horizon >= timedelta(0) for f in forecasts)
+        # The fixture's first period (02:30) starts before the frozen `now`, so something
+        # really was dropped. Without this the assertion above passes vacuously on an
+        # empty list — which is exactly how the decay went unnoticed.
+        assert len(forecasts) == 96
+        assert min(f.ts_target for f in forecasts) == datetime(2026, 8, 5, 3, 0, tzinfo=UTC)
 
     @respx.mock
     async def test_no_forward_forecast_for_regions(self, client: httpx.AsyncClient):
