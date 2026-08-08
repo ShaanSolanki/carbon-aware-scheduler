@@ -1,0 +1,63 @@
+# The project's own CI, scheduled carbon-aware (T4.5).
+#
+# The synopsis claims CI pipelines are a natural deferrable workload. This workflow is that
+# claim running against itself: it asks the scheduler for the cleanest window before its
+# own deadline, reports what waiting would avoid, and puts the number in the run summary.
+#
+# **It reports rather than sleeps.** A workflow that idled a runner for four hours to save
+# a gram would be burning a runner-hour to save a gram — the emissions of the waiting
+# itself would swamp the saving, and GitHub bills for it. Deferral only makes sense where
+# the *machine* can be released, which is what the Kubernetes integration does and what a
+# hosted runner cannot. Saying so is more useful than pretending otherwise.
+
+name: Nightly carbon-aware demo
+
+on:
+  schedule:
+    # 01:00 UTC. Deliberately not aligned to the top of a popular hour — GitHub queues
+    # scheduled workflows, and every project in the world picks midnight.
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      api-url:
+        description: Base URL of a reachable scheduler API.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  advise:
+    name: Ask for the cleanest window
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the CLI
+        run: |
+          pipx install uv
+          uv sync --frozen
+
+      - name: Ask the scheduler
+        id: carbon
+        uses: ./.github/actions/carbon-aware
+        with:
+          # Nightly work that must be done before the working day is the archetypal
+          # deferrable job, and it is what the thesis' applications section describes.
+          deadline: "7h"
+          duration-seconds: "900"
+          cpu-cores: "2"
+          memory-gb: "8"
+          api-url: ${{ github.event.inputs.api-url }}
+
+      - name: Report
+        run: |
+          echo "decision:      ${{ steps.carbon.outputs.decision }}"
+          echo "avoided gCO2e: ${{ steps.carbon.outputs.avoided-grams }}"
+          echo "wait minutes:  ${{ steps.carbon.outputs.wait-minutes }}"
+
+      - name: Run the deferrable work
+        # Runs either way. The action's job is to *report* the carbon position, not to
+        # block the pipeline — see the note at the top about hosted runners.
+        run: uv run pytest tests/unit -q --no-cov

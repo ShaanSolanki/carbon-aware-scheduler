@@ -1,0 +1,94 @@
+# Postgres and Redis for the kind demo.
+#
+# **Deliberately not part of the Helm chart.** A chart that ships its own database
+# encourages installing it that way in a real cluster, and a scheduler that loses its job
+# history on a pod restart cannot make the zero-violation claim — the audit trail behind
+# that claim lives in this database. Here it is ephemeral on purpose, because this is a
+# demo cluster and saying so is more honest than pretending otherwise.
+#
+# TimescaleDB rather than plain Postgres: the schema uses hypertables (T0.4).
+apiVersion: v1
+kind: Service
+metadata:
+  name: cas-postgres
+spec:
+  ports:
+    - port: 5432
+  selector:
+    app: cas-postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cas-postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cas-postgres
+  template:
+    metadata:
+      labels:
+        app: cas-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: timescale/timescaledb:2.17.2-pg15
+          env:
+            # Demo credentials for a throwaway cluster, and they never leave it. Real
+            # installs pass `database.existingSecret` to the chart instead.
+            - name: POSTGRES_USER
+              value: cas
+            - name: POSTGRES_PASSWORD
+              value: cas # pragma: allowlist secret
+            - name: POSTGRES_DB
+              value: cas
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "cas"]
+            initialDelaySeconds: 5
+            periodSeconds: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        # emptyDir: this cluster is disposable, and a PVC on kind adds a provisioner to
+        # debug for no benefit to what is being demonstrated.
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cas-redis
+spec:
+  ports:
+    - port: 6379
+  selector:
+    app: cas-redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cas-redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cas-redis
+  template:
+    metadata:
+      labels:
+        app: cas-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 3

@@ -20,6 +20,7 @@ watching expiry, which is Phase 4 scope this project does not claim.
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -48,17 +49,24 @@ KEY_SIZE = 2048
 class WebhookCerts:
     """Everything an install needs, in the encodings each consumer wants.
 
-    `ca_bundle_der` is separate because the `MutatingWebhookConfiguration` takes
-    base64-encoded **DER**, while the pod's TLS files are **PEM**. Handing the wrong one
-    over is a silent misconfiguration, so both are produced here rather than converted at
-    the call site.
+    `ca_bundle` is what goes into the `MutatingWebhookConfiguration`. It is
+    **base64-encoded PEM** — the field is a Go `[]byte`, so YAML/JSON carries it base64,
+    and the bytes inside are the PEM text.
+
+    That is worth stating because the plausible alternative is wrong, and wrongly *silent*:
+    base64-encoded DER also looks like a sensible reading of "an encoded certificate", and
+    the API server's reply is `unable to load root certificates: unable to parse bytes as
+    PEM block` — logged only by the API server, never surfaced as an Event, and under
+    `failurePolicy: Ignore` it simply fails open. Jobs stop being deferred and nothing
+    anywhere says why. This project shipped that bug and the kind e2e is what found it.
     """
 
     ca_cert_pem: bytes
     ca_key_pem: bytes
     server_cert_pem: bytes
     server_key_pem: bytes
-    ca_bundle_der: bytes
+    #: base64(PEM), ready to paste into `clientConfig.caBundle`.
+    ca_bundle: str
 
 
 def generate(
@@ -135,8 +143,9 @@ def generate(
         not_after=not_after.isoformat(),
     )
 
+    ca_pem = ca_cert.public_bytes(serialization.Encoding.PEM)
     return WebhookCerts(
-        ca_cert_pem=ca_cert.public_bytes(serialization.Encoding.PEM),
+        ca_cert_pem=ca_pem,
         ca_key_pem=ca_key.private_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PrivateFormat.PKCS8,
@@ -148,9 +157,8 @@ def generate(
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
         ),
-        # DER, because that is what `caBundle` wants once base64-encoded. PEM there is
-        # accepted by some versions and not others, which is the worst kind of bug.
-        ca_bundle_der=ca_cert.public_bytes(serialization.Encoding.DER),
+        # base64 of the PEM. Not of the DER — see the note on `WebhookCerts`.
+        ca_bundle=base64.b64encode(ca_pem).decode(),
     )
 
 

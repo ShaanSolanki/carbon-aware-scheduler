@@ -8,6 +8,7 @@ import typer
 
 from cas import __version__
 from cas.cli import (
+    advise_cmd,
     backfill_cmd,
     backtest_cmd,
     bench_cmd,
@@ -51,6 +52,7 @@ train_cmd.register(app)
 backtest_cmd.register(app)
 bench_cmd.register(app)
 k8s_cmd.register(app)
+advise_cmd.register(app)
 
 # `cas data …` is shared by more than one module, so the group is owned here. Two
 # modules each creating their own `data` Typer would hand the second one's commands

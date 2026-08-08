@@ -42,3 +42,8 @@ Thumbs.db
 # ---------------------------------------------------------------------------
 !eval/reports/
 !eval/reports/**
+
+# Webhook TLS material, generated locally by `cas k8s gen-certs` (T4.4).
+# Contains a private key. Regenerated on demand and never shared between clusters —
+# two installs sharing a CA means either can impersonate the other's webhook.
+deploy/kind/.certs/

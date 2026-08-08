@@ -143,7 +143,16 @@ class TestToSlots:
         max_value=datetime(2030, 1, 1),  # noqa: DTZ001
         timezones=st.just(UTC),
     ),
-    minutes=st.integers(min_value=0, max_value=60 * 24 * 7),
+    # One day, not seven. At `width=1` a seven-day range builds 10,080 slots per example,
+    # and on a loaded machine Hypothesis' `too_slow` health check trips — it did, during
+    # Phase 4, while a kind cluster was running alongside the suite.
+    #
+    # Shortened rather than suppressed, because the extra six days bought no coverage. The
+    # interesting cases here are ranges that are *not* a whole multiple of the width, and
+    # a single day exercises every one of those exactly as well. Suppressing the health
+    # check would have kept a test that is seven times slower than it needs to be and
+    # silenced the warning that said so.
+    minutes=st.integers(min_value=0, max_value=60 * 24),
     width=st.integers(min_value=1, max_value=180),
 )
 def test_slots_tile_the_range_exactly(start, minutes, width):

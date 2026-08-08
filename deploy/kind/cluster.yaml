@@ -1,0 +1,16 @@
+# A single-node kind cluster. One node is enough: this project schedules *when* work runs,
+# not *where* on the cluster it lands, so extra nodes would add pull time and image storage
+# without exercising anything the scheduler does.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: cas
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      # Lets a NodePort be reached from the host, which is how the e2e script talks to the
+      # API without port-forwarding a pod.
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"

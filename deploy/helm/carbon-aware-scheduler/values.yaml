@@ -30,6 +30,12 @@ webhook:
   # policy below, silently. Jobs would simply stop being deferred with nothing logged.
   caBundle: ""
 
+  # PEM contents of the serving certificate and key, passed with --set-file by
+  # bootstrap.sh. Empty here so a `helm template` with no certs fails loudly rather than
+  # rendering a Secret full of nothing.
+  tlsCert: ""
+  tlsKey: ""
+
   # Ignore, deliberately and permanently (ARCHITECTURE §9).
   #
   # `Fail` would make carbon-aware scheduling a single point of failure for every Job in
@@ -66,11 +72,23 @@ guard:
 # Supplied by the operator. The chart does not ship a database: a scheduler that loses its
 # job history on a pod restart cannot make the zero-violation claim.
 database:
-  dsn: ""
+  host: cas-postgres
+  # 5432 — the in-cluster Service port. NOT the 5433 the local compose file maps to, which
+  # exists only to avoid colliding with a native Postgres on a developer machine (D-010).
+  # The application's default is 5433 for that reason, so this must be set explicitly or
+  # every pod dials a port nothing is listening on.
+  port: 5432
+  user: cas
+  name: cas
+
+  # The password is the only piece that goes through a Secret. Everything else is
+  # non-sensitive and clearer as a plain value — putting the host in a Secret would hide
+  # it from `kubectl describe` for no benefit.
+  password: ""
   existingSecret: ""
   # The *name of the key* inside the Secret, not a credential. detect-secrets' keyword
   # heuristic cannot tell those apart, so the allowlist marker says which this is.
-  secretKey: dsn  # pragma: allowlist secret
+  secretKey: password  # pragma: allowlist secret
 
 redis:
   url: redis://cas-redis:6379/0

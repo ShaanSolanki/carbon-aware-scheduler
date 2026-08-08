@@ -6,6 +6,7 @@ anywhere** — Jobs just stop being deferred — so the properties that would ot
 caught in production have to be caught here.
 """
 
+import base64
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -101,15 +102,22 @@ class TestValidity:
 
 
 class TestEncodings:
-    def test_the_bundle_is_der_not_pem(self, certs):
-        """`caBundle` takes base64-encoded DER.
+    def test_the_bundle_is_base64_of_the_pem_not_of_the_der(self, certs):
+        """The bug this project actually shipped, now pinned.
 
-        PEM there is accepted by some versions and not others — the worst kind of bug,
-        because it works on the machine it was written on.
+        `caBundle` is a Go `[]byte`, so YAML carries it base64 — and the bytes inside are
+        PEM. Base64-encoded DER is the plausible wrong reading, and the API server's reply
+        is `unable to load root certificates: unable to parse bytes as PEM block`, which
+        it logs and never raises as an Event. Under `failurePolicy: Ignore` it then fails
+        open: Jobs stop being deferred and nothing anywhere reports it. The kind e2e is
+        what caught it.
         """
-        assert not certs.ca_bundle_der.startswith(b"-----BEGIN")
-        # Parses as DER, and is the same certificate as the PEM copy.
-        assert x509.load_der_x509_certificate(certs.ca_bundle_der).subject == (
+        decoded = base64.b64decode(certs.ca_bundle)
+
+        assert decoded.startswith(b"-----BEGIN CERTIFICATE-----")
+        assert decoded == certs.ca_cert_pem
+        # And it must round-trip as a certificate, not merely look like text.
+        assert x509.load_pem_x509_certificate(decoded).subject == (
             x509.load_pem_x509_certificate(certs.ca_cert_pem).subject
         )
 

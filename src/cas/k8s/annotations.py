@@ -181,6 +181,53 @@ def parse_job(
 DEFAULT_DURATION_S = 3600
 
 
+#: Annotations that mean something on a CronJob and must reach each Job it creates.
+PROPAGATED = (
+    DEADLINE,
+    REGION,
+    REGION_FLEXIBLE,
+    INPUT_DATA_GB,
+    ENERGY_KWH,
+    f"{PREFIX}/duration-est-s",
+)
+
+
+def cronjob_propagation(manifest: dict[str, Any]) -> tuple[dict[str, str], list[str]]:
+    """Annotations to copy from a CronJob down onto the Jobs it creates.
+
+    Returns `({}, [])` when the CronJob is not annotated.
+
+    **Kubernetes does not propagate a CronJob's own annotations to its Jobs** — only
+    `spec.jobTemplate.metadata` is inherited. So a user who annotates the CronJob, which is
+    the obvious thing to do, gets a CronJob that looks scheduled and Jobs that are not.
+    Copying them down is the whole of this feature.
+
+    CronJobs are the highest-value case this project has: nightly backups, scheduled test
+    suites and report builds are the most deferrable workloads that exist, and they are
+    exactly the ones nobody is watching at 3am. Worth saying so in the thesis'
+    applications section.
+    """
+    metadata = manifest.get("metadata") or {}
+    annotations = metadata.get("annotations") or {}
+    if DEADLINE not in annotations:
+        return {}, []
+
+    warnings: list[str] = []
+    raw = str(annotations[DEADLINE]).strip()
+    if _parse_duration(raw) is None:
+        # An absolute timestamp on a *recurring* schedule is almost certainly a mistake:
+        # the first invocation might meet it and every later one is already past it. The
+        # Job webhook will refuse each of those individually, so nothing breaks — but the
+        # user deserves to hear it once, here, rather than discovering it tomorrow.
+        warnings.append(
+            f"{DEADLINE}={raw!r} on a CronJob is an absolute time, so only the first "
+            "invocation can meet it. A duration like '6h' is interpreted per-invocation "
+            "and is almost certainly what was meant."
+        )
+
+    return {key: str(annotations[key]) for key in PROPAGATED if key in annotations}, warnings
+
+
 def pod_resources(pod_spec: dict[str, Any]) -> tuple[float, float]:
     """Effective CPU cores and memory GB for a pod, by Kubernetes' own rule.
 

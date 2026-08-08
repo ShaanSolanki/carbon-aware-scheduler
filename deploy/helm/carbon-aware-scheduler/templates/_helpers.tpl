@@ -57,7 +57,15 @@ The database DSN comes from a Secret rather than a value so it never lands in
   value: {{ .Values.guard.intervalSeconds | quote }}
 - name: CAS_REDIS__URL
   value: {{ .Values.redis.url | quote }}
-- name: CAS_DB__DSN
+- name: CAS_DB__HOST
+  value: {{ .Values.database.host | quote }}
+- name: CAS_DB__PORT
+  value: {{ .Values.database.port | quote }}
+- name: CAS_DB__USER
+  value: {{ .Values.database.user | quote }}
+- name: CAS_DB__NAME
+  value: {{ .Values.database.name | quote }}
+- name: CAS_DB__PASSWORD
   valueFrom:
     secretKeyRef:
       name: {{ .Values.database.existingSecret | default (printf "%s-db" (include "cas.fullname" .)) }}

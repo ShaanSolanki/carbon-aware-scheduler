@@ -1,0 +1,105 @@
+name: Carbon-aware run window
+description: >-
+  Ask the carbon-aware scheduler whether to run now or wait for cleaner electricity,
+  and report the avoided emissions into the job summary.
+
+# A composite action rather than a Docker one: Docker actions only run on Linux runners
+# and pull an image on every job, which for a decision this small costs more than it saves.
+
+inputs:
+  deadline:
+    description: RFC3339 instant, or a duration like '6h'. When must this finish?
+    required: false
+    default: "6h"
+  duration-seconds:
+    description: How long the job takes. Used to size both the window and the energy.
+    required: false
+    default: "600"
+  cpu-cores:
+    description: Cores the job will use.
+    required: false
+    default: "2"
+  memory-gb:
+    description: Memory the job will use, in GB.
+    required: false
+    default: "4"
+  api-url:
+    description: Base URL of a running scheduler API. Left empty, the action reports nothing and proceeds.
+    required: false
+    default: ""
+  region:
+    description: Grid region.
+    required: false
+    default: UK
+  min-saving-grams:
+    description: Do not recommend waiting to save less than this.
+    required: false
+    default: "1"
+
+outputs:
+  decision:
+    description: "'run' or 'wait'."
+    value: ${{ steps.advise.outputs.decision }}
+  avoided-grams:
+    description: gCO2eq avoided by waiting, if waiting was recommended.
+    value: ${{ steps.advise.outputs.avoided }}
+  wait-minutes:
+    description: How long to wait, if waiting was recommended.
+    value: ${{ steps.advise.outputs.wait }}
+
+runs:
+  using: composite
+  steps:
+    - id: advise
+      shell: bash
+      # `set +e` and a default of "run" on every failure path. This action sits in front of
+      # other people's pipelines, and one that can fail a build because a carbon service
+      # was unreachable gets deleted from the workflow the same week. Failing open is what
+      # makes it safe to leave switched on.
+      run: |
+        set +e
+        DECISION=run
+        AVOIDED=0
+        WAIT=0
+        SUMMARY="Carbon-aware scheduling was skipped."
+
+        if [ -n "${{ inputs.api-url }}" ]; then
+          curl -fsS --max-time 10 \
+            "${{ inputs.api-url }}/v1/forecast?region=${{ inputs.region }}&horizon_h=48" \
+            -o forecast.json 2>/dev/null
+        fi
+
+        if [ -s forecast.json ]; then
+          RESULT=$(cas advise \
+            --deadline "${{ inputs.deadline }}" \
+            --duration-s "${{ inputs.duration-seconds }}" \
+            --cpu-cores "${{ inputs.cpu-cores }}" \
+            --mem-gb "${{ inputs.memory-gb }}" \
+            --min-saving-g "${{ inputs.min-saving-grams }}" \
+            --forecast-file forecast.json 2>/dev/null)
+
+          if [ -n "$RESULT" ]; then
+            DECISION=$(echo "$RESULT" | python -c "import json,sys; print(json.load(sys.stdin)['decision'])" 2>/dev/null || echo run)
+            AVOIDED=$(echo "$RESULT" | python -c "import json,sys; print(json.load(sys.stdin).get('avoided_gco2',0))" 2>/dev/null || echo 0)
+            WAIT=$(echo "$RESULT" | python -c "import json,sys; print(json.load(sys.stdin).get('wait_minutes',0))" 2>/dev/null || echo 0)
+            NOW_I=$(echo "$RESULT" | python -c "import json,sys; print(json.load(sys.stdin).get('now_gco2_kwh','?'))" 2>/dev/null || echo '?')
+            BEST_I=$(echo "$RESULT" | python -c "import json,sys; print(json.load(sys.stdin).get('best_gco2_kwh','?'))" 2>/dev/null || echo '?')
+
+            if [ "$DECISION" = "wait" ]; then
+              SUMMARY="Cleanest window is in ${WAIT} min at ${BEST_I} gCO2/kWh (now ${NOW_I}). Waiting avoids **${AVOIDED} gCO2eq**."
+            else
+              SUMMARY="Running now at ${NOW_I} gCO2/kWh — no worthwhile cleaner window before the deadline."
+            fi
+          fi
+        fi
+
+        echo "decision=$DECISION" >> "$GITHUB_OUTPUT"
+        echo "avoided=$AVOIDED"   >> "$GITHUB_OUTPUT"
+        echo "wait=$WAIT"         >> "$GITHUB_OUTPUT"
+
+        {
+          echo "### Carbon-aware scheduling"
+          echo ""
+          echo "$SUMMARY"
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit 0

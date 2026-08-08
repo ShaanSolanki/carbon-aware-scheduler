@@ -68,5 +68,5 @@ metadata:
     {{- include "cas.labels" . | nindent 4 }}
 type: Opaque
 stringData:
-  {{ .Values.database.secretKey }}: {{ required "database.dsn is required (or set database.existingSecret)" .Values.database.dsn | quote }}
+  {{ .Values.database.secretKey }}: {{ required "database.password is required (or set database.existingSecret)" .Values.database.password | quote }}
 {{- end }}

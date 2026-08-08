@@ -16,7 +16,6 @@ upgrade reuses whatever is already there because nothing regenerates behind anyo
 
 from __future__ import annotations
 
-import base64
 from pathlib import Path
 from typing import Annotated
 
@@ -50,7 +49,7 @@ def gen_certs(
     anything.
     """
     certs = generate(service=service, namespace=namespace)
-    bundle = base64.b64encode(certs.ca_bundle_der).decode()
+    bundle = certs.ca_bundle
 
     out.mkdir(parents=True, exist_ok=True)
     # 0600 would be better, but these are written on a developer machine for a kind
@@ -66,5 +65,5 @@ def gen_certs(
 
     typer.echo(f"wrote tls.crt, tls.key, ca.crt to {out}")
     typer.echo(f"service: {service}.{namespace}.svc")
-    typer.echo("caBundle (base64 DER):")
+    typer.echo("caBundle (base64 of the PEM):")
     typer.echo(bundle)

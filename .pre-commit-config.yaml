@@ -25,6 +25,9 @@ repos:
         # the Helm convention — the earlier pattern guessed a flatter layout and so
         # matched nothing. `helm lint` is what actually validates these (T4.4).
         exclude: ^deploy/helm/[^/]+/templates/
+        # Kubernetes manifests are conventionally several documents in one file,
+        # separated by `---`. Without this the hook rejects every real manifest.
+        args: [--allow-multiple-documents]
       - id: end-of-file-fixer
       - id: trailing-whitespace
       - id: mixed-line-ending

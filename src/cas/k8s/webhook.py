@@ -36,7 +36,8 @@ from fastapi.responses import JSONResponse
 
 from cas.core.logging import get_logger
 from cas.core.timeutil import utcnow
-from cas.k8s.annotations import JOB_ID, JobRequest, parse_job
+from cas.k8s.annotations import JOB_ID, JobRequest, cronjob_propagation, parse_job
+from cas.k8s.client import MANAGED_LABEL
 
 log = get_logger(__name__)
 
@@ -44,11 +45,25 @@ router = APIRouter()
 
 ADMISSION_API_VERSION = "admission.k8s.io/v1"
 
-#: JSON Pointer escapes `/` as `~1` (RFC 6901). `cas.io/job-id` contains one, so writing
-#: the path literally would address a nested object that does not exist and the API server
-#: would reject the patch — after having already admitted the Job, leaving it unsuspended
-#: and unregistered.
-_JOB_ID_POINTER = "/metadata/annotations/" + JOB_ID.replace("~", "~0").replace("/", "~1")
+
+def _escape(key: str) -> str:
+    """RFC 6901 escaping for a JSON Pointer path segment.
+
+    `~` first, then `/` — the other order would re-escape the tilde this step introduces.
+    Every key here contains a `/` (`cas.io/deadline`), so getting it wrong means a patch
+    that addresses a nested object which does not exist. The API server rejects the whole
+    patch and admits the object unchanged, so the failure is silent.
+    """
+    return key.replace("~", "~0").replace("/", "~1")
+
+
+#: `cas.io/job-id` contains a `/`, so the pointer to it must be escaped. Written literally
+#: it would address a nested object that does not exist, and the API server would reject
+#: the patch — after having already admitted the Job, leaving it unsuspended and
+#: unregistered. A silent half-failure.
+_JOB_ID_POINTER = "/metadata/annotations/" + _escape(JOB_ID)
+_ANNOTATIONS_POINTER = "/spec/jobTemplate/metadata/annotations"
+_LABELS_POINTER = "/spec/jobTemplate/metadata/labels"
 
 #: Called to hand an accepted Job to the scheduler. Returns the job id, or None if the
 #: registration failed — in which case the Job is admitted **unsuspended**, because a Job
@@ -185,6 +200,74 @@ def _response(
             "response": response,
         }
     )
+
+
+@router.post("/admission/cronjobs")
+async def admit_cronjob(request: Request) -> JSONResponse:
+    """Copy a CronJob's carbon annotations down onto the Jobs it will create (T4.6).
+
+    Kubernetes inherits only `spec.jobTemplate.metadata`, so a user who annotates the
+    CronJob itself — the obvious thing to do — gets a CronJob that looks scheduled and
+    Jobs that are not. This patch closes that gap, after which each created Job is handled
+    by the ordinary Job webhook with no special cases.
+
+    Same contract as `/admission/jobs`: **this never rejects.**
+    """
+    try:
+        review = await request.json()
+    except Exception as exc:
+        log.error("webhook.unreadable_cronjob_request", error=str(exc))
+        return _response(uid="", warnings=["admission review could not be parsed"])
+
+    uid = str(((review or {}).get("request") or {}).get("uid") or "")
+    try:
+        payload = (review.get("request") or {}).get("object") or {}
+        propagate, warnings = cronjob_propagation(payload)
+        if not propagate:
+            return _response(uid=uid, warnings=warnings)
+
+        log.info(
+            "webhook.cronjob_propagated",
+            uid=uid,
+            name=(payload.get("metadata") or {}).get("name"),
+            annotations=sorted(propagate),
+        )
+        return _response(uid=uid, patch=_propagate_patch(payload, propagate), warnings=warnings)
+    except Exception as exc:
+        log.exception("webhook.unhandled_cronjob_error", uid=uid, error=str(exc))
+        return _response(
+            uid=uid, warnings=[f"carbon-aware scheduling skipped: {type(exc).__name__}"]
+        )
+
+
+def _propagate_patch(payload: dict[str, Any], annotations: dict[str, str]) -> list[dict[str, Any]]:
+    """Write the annotations and the managed label onto `spec.jobTemplate.metadata`.
+
+    The parent maps are created first when absent. JSON Patch will not auto-create them,
+    and adding `/spec/jobTemplate/metadata/annotations/x` under a missing `annotations`
+    object fails the whole patch — which the API server then ignores, leaving a CronJob
+    that looks patched and is not.
+    """
+    template = (payload.get("spec") or {}).get("jobTemplate") or {}
+    metadata = template.get("metadata") or {}
+    ops: list[dict[str, Any]] = []
+
+    if "metadata" not in template:
+        ops.append({"op": "add", "path": "/spec/jobTemplate/metadata", "value": {}})
+    if "annotations" not in metadata:
+        ops.append({"op": "add", "path": "/spec/jobTemplate/metadata/annotations", "value": {}})
+    if "labels" not in metadata:
+        ops.append({"op": "add", "path": "/spec/jobTemplate/metadata/labels", "value": {}})
+
+    for key, value in annotations.items():
+        ops.append({"op": "add", "path": f"{_ANNOTATIONS_POINTER}/{_escape(key)}", "value": value})
+
+    # Without the label, the Job webhook's objectSelector never sees the created Jobs and
+    # the annotations sit there doing nothing.
+    ops.append(
+        {"op": "add", "path": f"{_LABELS_POINTER}/{_escape(MANAGED_LABEL)}", "value": "true"}
+    )
+    return ops
 
 
 @router.get("/healthz/webhook")
