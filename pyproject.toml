@@ -37,6 +37,10 @@ dependencies = [
     # CLI (ARCHITECTURE §2)
     "typer>=0.12",
     "rich>=13.9",
+    # Webhook TLS (T4.2). Already present transitively, but declared because this project
+    # now imports it directly — an undeclared dependency works until the package that
+    # happened to pull it in drops it.
+    "cryptography>=43.0",
 ]
 
 [project.optional-dependencies]
@@ -111,7 +115,9 @@ show_error_codes = true
 [[tool.mypy.overrides]]
 # No published stubs. Kept as a narrow, named list rather than a blanket ignore
 # so that each addition is a deliberate decision (CONVENTIONS §2).
-module = ["ortools.*", "lightgbm.*", "matplotlib.*", "sklearn.*"]
+# `kubernetes` is here for a second reason as well: it is an *optional* extra, so on a
+# Phases 0-3 install it is genuinely absent rather than merely unstubbed.
+module = ["ortools.*", "lightgbm.*", "matplotlib.*", "sklearn.*", "kubernetes.*"]
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------------------

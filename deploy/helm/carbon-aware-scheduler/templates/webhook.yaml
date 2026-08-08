@@ -1,0 +1,122 @@
+{{- if .Values.webhook.enabled -}}
+{{- if not .Values.webhook.caBundle -}}
+{{- fail "webhook.caBundle is required. Run: cas k8s gen-certs --bundle-only" -}}
+{{- end -}}
+{{/*
+Failing the template rather than installing a webhook the API server cannot verify.
+
+Without a caBundle the MutatingWebhookConfiguration is created, the API server refuses the
+TLS handshake, and `failurePolicy: Ignore` swallows the error — so the install "succeeds",
+every Job runs immediately, and nothing anywhere says why. That is the single worst
+failure mode this chart has, and it is worth a hard stop at template time.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.webhook.service }}
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+spec:
+  ports:
+    - name: https
+      port: 443
+      targetPort: webhook
+  selector:
+    {{- include "cas.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: webhook
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: {{ include "cas.fullname" . }}
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+webhooks:
+  - name: jobs.cas.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: NoneOnDryRun
+    # The webhook registers the Job with the scheduler, which is a side effect outside the
+    # API server — so it cannot claim `None`. `NoneOnDryRun` is the honest value: a dry-run
+    # request is not forwarded, so no registration happens for one.
+    failurePolicy: {{ .Values.webhook.failurePolicy }}
+    timeoutSeconds: {{ .Values.webhook.timeoutSeconds }}
+    # Narrow twice over: only Jobs, only on create, and only those a user has opted in by
+    # labelling. The selector is what keeps this away from kube-system.
+    rules:
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["jobs"]
+        scope: "Namespaced"
+    objectSelector:
+      {{- toYaml .Values.webhook.objectSelector | nindent 6 }}
+    clientConfig:
+      service:
+        name: {{ .Values.webhook.service }}
+        namespace: {{ .Release.Namespace }}
+        path: /admission/jobs
+        port: 443
+      caBundle: {{ .Values.webhook.caBundle }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cas.fullname" . }}-webhook
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: webhook
+spec:
+  # Two, because the API server blocks Job creation on this endpoint. One replica means a
+  # rolling restart is a window in which nothing gets deferred.
+  replicas: 2
+  selector:
+    matchLabels:
+      {{- include "cas.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: webhook
+  template:
+    metadata:
+      labels:
+        {{- include "cas.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: webhook
+      annotations:
+        # Restarts the pods when the serving certificate changes, which is the one thing
+        # that otherwise fails silently.
+        checksum/certs: {{ .Values.webhook.caBundle | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "cas.serviceAccountName" . }}
+      containers:
+        - name: webhook
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - uvicorn
+            - cas.k8s.app:app
+            - --host=0.0.0.0
+            - --port={{ .Values.webhook.port }}
+            - --ssl-certfile=/tls/tls.crt
+            - --ssl-keyfile=/tls/tls.key
+          ports:
+            - name: webhook
+              containerPort: {{ .Values.webhook.port }}
+          env:
+            {{- include "cas.env" . | nindent 12 }}
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /healthz/webhook
+              port: webhook
+              scheme: HTTPS
+            initialDelaySeconds: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: tls
+          secret:
+            secretName: {{ include "cas.fullname" . }}-tls
+{{- end }}

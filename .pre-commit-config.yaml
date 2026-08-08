@@ -21,7 +21,10 @@ repos:
       - id: check-toml
       - id: check-yaml
         # Helm templates are Go-templated YAML and are not valid YAML on their own.
-        exclude: ^deploy/helm/templates/
+        # The chart lives under its own name (`deploy/helm/<chart>/templates/`), which is
+        # the Helm convention — the earlier pattern guessed a flatter layout and so
+        # matched nothing. `helm lint` is what actually validates these (T4.4).
+        exclude: ^deploy/helm/[^/]+/templates/
       - id: end-of-file-fixer
       - id: trailing-whitespace
       - id: mixed-line-ending

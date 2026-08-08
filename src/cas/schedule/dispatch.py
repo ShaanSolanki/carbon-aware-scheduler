@@ -43,11 +43,18 @@ class ExecutionState(StrEnum):
 
 @dataclass(frozen=True)
 class DispatchRequest:
-    """Everything an executor needs, and nothing about *why* the job is being released.
+    """Everything an executor needs to run a job.
 
-    The guard's forced dispatches and the scheduler's planned ones produce identical
-    requests on purpose. A dispatcher that could tell them apart would eventually treat
-    them differently, and the guard's release is the one that must never be deprioritised.
+    `forced` is **narration only**. It exists because `kubectl describe job` should be able
+    to say "this ran because it was about to miss its deadline" rather than leaving an
+    operator to infer it — and that explanation is most of the demonstrable value of the
+    Kubernetes integration (T4.3).
+
+    **It must never change what a dispatcher does.** A dispatcher that queued, throttled or
+    ordered differently on this flag would be able to deprioritise exactly the release that
+    must never be deprioritised. That is not left to good intentions: every dispatcher has
+    a test asserting it treats both values identically, and `forced` is deliberately last
+    and defaulted so no existing caller has to think about it.
     """
 
     job_id: UUID
@@ -57,6 +64,8 @@ class DispatchRequest:
     #: Upstream identifier, e.g. a Kubernetes namespace/name. None for API-only jobs.
     external_ref: str | None = None
     region: str | None = None
+    #: True when the Deadline Safety Guard released this job rather than the optimiser.
+    forced: bool = False
 
 
 @dataclass(frozen=True)

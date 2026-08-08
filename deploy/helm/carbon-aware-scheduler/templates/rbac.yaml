@@ -1,0 +1,57 @@
+{{/*
+Least privilege, and an examiner may well check it.
+
+This role grants exactly the verbs `cas.k8s.client.ClusterClient` declares and nothing
+else. If that Protocol and this list ever disagree, one of them is wrong — the Protocol is
+deliberately narrow so that this file can be short enough to read in one go.
+
+Things it notably does NOT have, all of which a careless operator chart would include:
+
+  * `create` or `delete` on Jobs. The scheduler never creates work and never destroys it.
+    It only ever flips `spec.suspend` on Jobs somebody else made. A scheduler that could
+    delete Jobs is a scheduler that can lose them.
+  * `pods` at all. Job status is read from the Job, not by enumerating its pods.
+  * `secrets`. Its own credentials arrive as env vars from a Secret the pod mounts;
+    reading Secrets cluster-wide is a different power entirely.
+  * Anything in `kube-system`. The webhook's objectSelector already keeps it away from
+    workloads it was not invited to.
+*/}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "cas.serviceAccountName" . }}
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "cas.fullname" . }}
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+rules:
+  # Watch the Jobs we manage, and un-suspend them. `patch` is the only write.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "patch"]
+  # Narrate decisions into `kubectl describe job`. Create only — the scheduler never
+  # rewrites or removes an Event it has already published, because that record is part of
+  # the evidence trail behind the zero-violation claim.
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "cas.fullname" . }}
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "cas.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "cas.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}

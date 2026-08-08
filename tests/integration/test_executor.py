@@ -275,6 +275,33 @@ class TestFailures:
         assert row.state is JobState.DISPATCHED
 
 
+class TestForcedIsNarrationOnly:
+    async def test_a_forced_request_takes_the_identical_path(self):
+        """`DispatchRequest.forced` exists so `kubectl describe` can explain an early run.
+
+        **It must never change what a dispatcher does.** One able to queue, throttle or
+        order on this flag could deprioritise exactly the release that must never be
+        deprioritised (ARCHITECTURE §7). Asserted here rather than left to good intentions,
+        and the Kubernetes dispatcher has the matching test.
+        """
+        dispatcher = LocalDispatcher(command_for=quick)
+        planned = request_for(uuid4())
+        forced = DispatchRequest(
+            job_id=uuid4(), cpu_cores=1, mem_gb=1, duration_est_s=1, forced=True
+        )
+
+        planned_result = await dispatcher.dispatch(planned)
+        forced_result = await dispatcher.dispatch(forced)
+
+        assert planned_result.accepted == forced_result.accepted is True
+        assert planned_result.handle is not None
+        assert forced_result.handle is not None
+        for handle in (planned_result.handle, forced_result.handle):
+            status = await dispatcher.wait(handle, timeout_s=30)
+            assert status.state is ExecutionState.SUCCEEDED
+            await dispatcher.release(handle)
+
+
 class TestIdempotence:
     async def test_dispatching_the_same_job_twice_starts_one_process(self):
         """A retried dispatch after an ambiguous failure must not start the work twice.

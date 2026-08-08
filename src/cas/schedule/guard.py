@@ -359,6 +359,10 @@ class DeadlineGuard:
             duration_est_s=row.duration_est_s,
             external_ref=row.external_ref,
             region=row.assigned_region or self._region,
+            # Narration only — see `DispatchRequest`. A dispatcher that acted on this
+            # could deprioritise the one release that must never be deprioritised, so
+            # every implementation has a test that it does not.
+            forced=True,
         )
         return await self._dispatcher.dispatch(request)
 

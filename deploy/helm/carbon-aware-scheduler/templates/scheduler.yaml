@@ -1,0 +1,72 @@
+{{/*
+The scheduler, the guard and the controller in one Deployment, at exactly one replica.
+
+**One replica is a correctness requirement, not a resource saving.** Two schedulers would
+both solve the whole live queue and race to write conflicting placements — the Redis tick
+lock (T3.5) makes that safe, but only one of them would ever do useful work, so a second
+replica buys nothing and costs a lock round-trip. The guard is the sharper reason: two
+guards would each try to force-dispatch the same overdue Job, and while dispatch is
+idempotent per job, there is no reason to build a race we do not need.
+
+`Recreate` rather than `RollingUpdate` for the same reason: a rolling update briefly runs
+two, which is precisely the state the single replica exists to avoid.
+*/}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cas.fullname" . }}-scheduler
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: scheduler
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "cas.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: scheduler
+  template:
+    metadata:
+      labels:
+        {{- include "cas.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: scheduler
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "cas.serviceAccountName" . }}
+      containers:
+        - name: scheduler
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["python", "-m", "cas.k8s.run"]
+          env:
+            {{- include "cas.env" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if not .Values.database.existingSecret }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "cas.fullname" . }}-db
+  labels:
+    {{- include "cas.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{ .Values.database.secretKey }}: {{ required "database.dsn is required (or set database.existingSecret)" .Values.database.dsn | quote }}
+{{- end }}

@@ -1,0 +1,18 @@
+apiVersion: v2
+name: carbon-aware-scheduler
+description: >-
+  Defers Kubernetes Jobs to run on cleaner electricity, without ever missing a deadline.
+  Opt-in per Job via the cas.io/deadline annotation.
+type: application
+
+# Chart version tracks the chart's own shape; appVersion tracks the code it deploys.
+# Keeping them separate matters here because the RBAC and webhook wiring change on a
+# different cadence from the scheduler itself.
+version: 0.1.0
+appVersion: "0.1.0"
+
+keywords:
+  - carbon
+  - scheduling
+  - sustainability
+home: https://github.com/ShaanSolanki/carbon-aware-scheduler

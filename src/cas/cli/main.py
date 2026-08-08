@@ -12,6 +12,7 @@ from cas.cli import (
     backtest_cmd,
     bench_cmd,
     eda_cmd,
+    k8s_cmd,
     profile_cmd,
     quality_cmd,
     train_cmd,
@@ -49,6 +50,7 @@ profile_cmd.register(app)
 train_cmd.register(app)
 backtest_cmd.register(app)
 bench_cmd.register(app)
+k8s_cmd.register(app)
 
 # `cas data …` is shared by more than one module, so the group is owned here. Two
 # modules each creating their own `data` Typer would hand the second one's commands
