@@ -139,7 +139,9 @@ class SchedulerLoop:
         # mutations to a detached row are silently discarded — a tick that logs a full plan
         # and writes nothing.
         async with session_scope(self._session_factory) as session:
-            rows = list(await JobRepository(session).live_jobs())
+            rows = [
+                row for row in await JobRepository(session).live_jobs() if not _due(row, now=now)
+            ]
             if not rows:
                 SCHEDULER_TICKS.labels(outcome="empty").inc()
                 return TickResult(ran=True, skipped_reason="no live jobs")
@@ -341,6 +343,40 @@ class SchedulerLoop:
             # next-best option the solver had.
             detail["saved_vs_next_best_gco2"] = round(alternatives[0][0] - chosen_cost, 3)
         return detail
+
+
+def _due(row: JobRow, *, now: datetime) -> bool:
+    """True when this job's chosen slot has already opened, so it belongs to the releaser.
+
+    **Excluding these from re-optimisation is what makes the plan reachable at all.**
+
+    Without it the loop and the releaser livelock. A job scheduled for 12:00 is not
+    released until a releaser tick lands at or after 12:00; but if the loop ticks first, it
+    finds 12:00 in the past, drops it from the feasible set, and re-plans the job to 13:00.
+    The same thing happens at 13:00, and at 14:00, and so on: the job is perpetually
+    scheduled for a slot it is never allowed to reach, sliding later on every tick until
+    only one feasible slot is left and the guard force-dispatches it there.
+
+    That is not a hypothetical. The T5.5 demo replay caught it on a real 36-hour window:
+    one job was correctly placed at 12:00 (expected 13.0 gCO2eq) and then walked forward
+    slot by slot to 18:00 (expected 30.5) — into the evening peak, more than doubling its
+    emissions, having originally been submitted during the cleanest part of the day. Two
+    such jobs were enough to turn the whole scenario's saving negative.
+
+    The failure is quiet in exactly the way that matters: every deadline is still met, the
+    solver's own logs show it minimising correctly at every single tick, and each
+    individual decision is defensible given the slots still available to it. Only the
+    sequence is wrong.
+
+    A job left here is not abandoned. The releaser retries every 60s, and if it never
+    succeeds the guard still force-dispatches at `latest_safe_start` — so the safety
+    property does not depend on any of this.
+    """
+    return (
+        row.state is JobState.SCHEDULED
+        and row.assigned_slot is not None
+        and row.assigned_slot <= now
+    )
 
 
 def _decision_event(

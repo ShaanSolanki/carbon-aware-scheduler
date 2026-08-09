@@ -26,8 +26,16 @@ from cas.core.settings import load_settings
 from cas.forecast.service import ForecastService, registry_from_settings
 from cas.k8s.client import KubernetesClusterClient
 from cas.k8s.controller import JobController, K8sDispatcher
+from cas.schedule.dispatch import (
+    Dispatcher,
+    DispatchRequest,
+    DispatchResult,
+    ExecutionStatus,
+)
 from cas.schedule.guard import DeadlineGuard
 from cas.schedule.loop import SchedulerLoop
+from cas.schedule.release import SlotReleaser
+from cas.schedule.supervisor import ExecutionSupervisor
 
 log = get_logger(__name__)
 
@@ -57,6 +65,39 @@ async def supervise(name: str, factory: Callable[[], Awaitable[None]]) -> None:
         await asyncio.sleep(RESTART_BACKOFF_S)
 
 
+class _TrackingDispatcher:
+    """Registers every accepted dispatch with the supervisor.
+
+    A wrapper rather than a change to the guard or the releaser, because the executor's
+    handle format belongs to the dispatcher: `{namespace}/{name}` for Kubernetes, a pid for
+    the local executor. Neither the component deciding *when* to dispatch nor the one
+    polling for completion should have to know it, and this is the one place that already
+    sees both sides.
+
+    **Known limitation:** the handle map lives in memory, so a restart loses track of work
+    already dispatched, and those jobs would sit in DISPATCHED with nobody polling them.
+    `JobController.reconcile()` re-adopts from cluster state on startup and covers the
+    Kubernetes path; a general re-adoption for other dispatchers wants the handle persisted
+    on the job row, which is a schema change and is not attempted here.
+    """
+
+    def __init__(self, inner: Dispatcher, supervisor: ExecutionSupervisor) -> None:
+        self._inner = inner
+        self._supervisor = supervisor
+
+    async def dispatch(self, request: DispatchRequest) -> DispatchResult:
+        result = await self._inner.dispatch(request)
+        if result.accepted and result.handle is not None:
+            self._supervisor.track(result.job_id, result.handle)
+        return result
+
+    async def poll(self, handle: str) -> ExecutionStatus:
+        return await self._inner.poll(handle)
+
+    async def release(self, handle: str) -> None:
+        await self._inner.release(handle)
+
+
 async def main() -> None:
     configure_logging()
     settings = load_settings()
@@ -71,7 +112,15 @@ async def main() -> None:
 
     cluster = KubernetesClusterClient()
     controller = JobController(cluster)
-    dispatcher = K8sDispatcher(controller, cluster)
+    # One dispatcher instance: the supervisor polls exactly the thing that dispatched, and
+    # the wrapper only tells the supervisor which handles to ask about.
+    k8s_dispatcher = K8sDispatcher(controller, cluster)
+    supervisor = ExecutionSupervisor(session_factory=session_factory, dispatcher=k8s_dispatcher)
+    # Every dispatch — the guard's and the releaser's alike — goes through the wrapper, so
+    # the supervisor learns about the work and can drive it to COMPLETED. Without it
+    # nothing advances DISPATCHED -> RUNNING -> COMPLETED, no attribution is ever computed,
+    # and `/v1/stats` reports zero forever.
+    dispatcher: Dispatcher = _TrackingDispatcher(k8s_dispatcher, supervisor)
 
     forecast = ForecastService(
         registry=registry_from_settings(settings.forecast.model_dir),
@@ -96,7 +145,14 @@ async def main() -> None:
         forecast=forecast,
         region=region,
     )
-
+    # Without this, `assigned_slot` is never acted on and every job is released by the
+    # guard at its deadline bound — carbon-blind, while still meeting every deadline and
+    # therefore looking entirely healthy. See `release.py`.
+    releaser = SlotReleaser(
+        session_factory=session_factory,
+        dispatcher=dispatcher,
+        region=region,
+    )
     log.info(
         "run.starting",
         region=region,
@@ -108,6 +164,8 @@ async def main() -> None:
         asyncio.create_task(supervise("controller", controller.run_forever)),
         asyncio.create_task(supervise("scheduler", loop.run_forever)),
         asyncio.create_task(supervise("guard", guard.run_forever)),
+        asyncio.create_task(supervise("releaser", releaser.run_forever)),
+        asyncio.create_task(supervise("supervisor", supervisor.run_forever)),
     ]
     try:
         await asyncio.gather(*tasks)
