@@ -264,6 +264,32 @@ class JobEventRow(Base):
 # ---------------------------------------------------------------------------
 
 
+class StatsRollupRow(Base):
+    """Running totals per region, folded forward as each job is attributed (T5.3).
+
+    A maintained summary rather than an aggregate over `attribution` on every request, so
+    the dashboard's cost does not grow with the number of jobs the system has ever run.
+
+    It is a **cache of a derivable fact**, and the derivation is kept: `stats.verify`
+    recomputes the same numbers from `attribution` and hands both back so a test can
+    compare them. A rollup that has silently drifted is worse than no rollup, because the
+    figure it feeds is the headline number of the results chapter.
+    """
+
+    __tablename__ = "stats_rollup"
+
+    region: Mapped[str] = mapped_column(Text, primary_key=True)
+    jobs: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: May be negative in total, not just per job — a period in which the forecast was
+    #: mostly wrong is a legitimate, reportable outcome.
+    avoided_gco2: Mapped[float] = mapped_column(Double, nullable=False, default=0.0)
+    actual_gco2: Mapped[float] = mapped_column(Double, nullable=False, default=0.0)
+    counterfactual_gco2: Mapped[float] = mapped_column(Double, nullable=False, default=0.0)
+    slack_consumed_h: Mapped[float] = mapped_column(Double, nullable=False, default=0.0)
+    negative_jobs: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
 class AttributionRow(Base):
     __tablename__ = "attribution"
 
