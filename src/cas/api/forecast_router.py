@@ -14,6 +14,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import JSONResponse
 
+# Aliased: `cas.forecast.service` has its own `ForecastResponse` dataclass, and the two
+# sitting in one namespace under the same name would be a genuine trap for a reader.
+from cas.api.schemas import ForecastHealthResponse, ProblemResponse
+from cas.api.schemas import ForecastResponse as ForecastSchema
 from cas.core.errors import CASError
 from cas.core.logging import get_logger
 from cas.forecast.service import DEFAULT_HORIZON_H, MAX_HORIZON_H, ForecastService
@@ -39,7 +43,13 @@ def get_service() -> ForecastService:
     return _service
 
 
-@router.get("/v1/forecast")
+@router.get(
+    "/v1/forecast",
+    response_model=ForecastSchema,
+    responses={
+        503: {"model": ProblemResponse, "description": "No model available for the region."}
+    },
+)
 async def forecast(
     region: Annotated[str, Query(description="Region code, e.g. UK.")],
     horizon_h: Annotated[
@@ -86,15 +96,20 @@ async def forecast(
     return JSONResponse(content=payload, headers=headers)
 
 
-@router.get("/healthz")
-async def healthz(
+@router.get("/healthz/forecast", response_model=ForecastHealthResponse)
+async def forecast_healthz(
     region: Annotated[str, Query(description="Region to report model status for.")] = "UK",
     service: ForecastService = Depends(get_service),  # noqa: B008 - FastAPI's DI idiom
 ) -> Response:
-    """Readiness, including which models are loadable.
+    """Readiness of the forecast models specifically.
 
     Returns 503 when no model can be loaded. A service answering 200 while holding no
     model is exactly the failure a health check exists to catch.
+
+    **Not `/healthz`.** That path is the API's own liveness, and mounting two handlers
+    there meant whichever router was included first silently shadowed the other — so a
+    missing model could have taken down a probe that was only ever meant to say "the
+    process is up". Same split as the webhook's `/healthz/webhook`.
     """
     status = await service.health(region)
     return JSONResponse(status_code=200 if status["ready"] else 503, content=status)

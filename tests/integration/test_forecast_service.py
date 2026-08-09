@@ -341,8 +341,12 @@ class TestHttpContract:
         assert response.json()["type"].startswith("https://cas.io/problems/")
 
     async def test_healthz_is_503_when_no_model_can_be_loaded(self, service: ForecastService):
-        unknown = await self._get(service, "/healthz", region="ZZ")
-        known = await self._get(service, "/healthz", region=REGION)
+        # `/healthz/forecast`, not `/healthz`. The API's own liveness lives at the latter,
+        # and mounting both at one path meant whichever router was included first silently
+        # shadowed the other — so a missing model could have taken down a probe that only
+        # ever meant "the process is up" (T5.4).
+        unknown = await self._get(service, "/healthz/forecast", region="ZZ")
+        known = await self._get(service, "/healthz/forecast", region=REGION)
 
         assert unknown.status_code == 503
         assert known.status_code == 200

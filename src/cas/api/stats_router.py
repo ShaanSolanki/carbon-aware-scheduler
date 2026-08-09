@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from cas.api.schemas import StatsResponse
 from cas.attribution import stats
 from cas.attribution.stats import RegionStats, Stats
 from cas.core.db import session_scope
@@ -40,7 +41,7 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
-@router.get("/v1/stats")
+@router.get("/v1/stats", response_model=StatsResponse)
 async def read_stats(
     factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
 ) -> Response:
