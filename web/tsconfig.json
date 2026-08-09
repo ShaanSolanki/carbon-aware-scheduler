@@ -1,0 +1,38 @@
+{
+  // Strict, and then some. The generated API client is only worth having if the compiler
+  // is actually allowed to reject a mismatch — `strict: false` here would turn every
+  // backend change into a runtime blank panel instead of a build error, which is the exact
+  // failure T5.4 exists to prevent.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+
+    "strict": true,
+    // Beyond `strict`: these are the ones that catch real bugs in a dashboard.
+    // `noUncheckedIndexedAccess` in particular makes `points[0]` a `Point | undefined`,
+    // which is correct — an empty forecast is a state this UI genuinely has to handle.
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  },
+  "include": ["src"]
+}

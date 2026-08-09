@@ -1,0 +1,10 @@
+# Installed, not authored.
+node_modules/
+
+# Build output.
+dist/
+
+# `src/api/schema.d.ts` is deliberately NOT ignored. It is generated, but committing it is
+# what lets `npm run api:check` detect drift and what lets a fresh checkout typecheck
+# without running the generator first. `openapi.json` is committed for the same reason —
+# a schema change then shows up as a diff in the pull request that caused it.

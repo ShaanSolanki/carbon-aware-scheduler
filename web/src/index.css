@@ -1,0 +1,45 @@
+@import 'tailwindcss';
+
+/* Dark mode driven by a class on <html>, set before first paint by the inline script in
+   index.html. Tailwind v4 defaults to the `prefers-color-scheme` media query, which cannot
+   be overridden by a user toggle — and a demo on someone else's projector needs the
+   toggle. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Carbon intensity has a natural reading: low is good, high is bad. These three are the
+     only colours in the project that carry meaning rather than decoration, so they are
+     named for what they mean and not for what they look like. */
+  --color-clean: oklch(0.72 0.16 155);
+  --color-moderate: oklch(0.78 0.15 85);
+  --color-dirty: oklch(0.63 0.2 25);
+
+  --color-surface: oklch(1 0 0);
+  --color-surface-muted: oklch(0.97 0.003 250);
+  --color-ink: oklch(0.21 0.02 250);
+  --color-ink-muted: oklch(0.5 0.02 250);
+  --color-line: oklch(0.92 0.005 250);
+}
+
+.dark {
+  --color-surface: oklch(0.21 0.02 250);
+  --color-surface-muted: oklch(0.26 0.02 250);
+  --color-ink: oklch(0.96 0.005 250);
+  --color-ink-muted: oklch(0.7 0.02 250);
+  --color-line: oklch(0.32 0.02 250);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background-color: var(--color-surface-muted);
+  color: var(--color-ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Tabular figures so a live-updating number does not shift its own layout every time a
+     digit changes — visibly distracting on a dashboard that refreshes. */
+  font-variant-numeric: tabular-nums;
+}

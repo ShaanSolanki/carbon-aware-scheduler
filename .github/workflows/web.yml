@@ -1,0 +1,89 @@
+# Dashboard build, typecheck, and the API-client drift check (T5.4).
+#
+# Separate from the Python CI because it needs Node and shares nothing with it. The job
+# that matters here is `api:check`: it regenerates the typed client from the committed
+# OpenAPI document and fails if the result differs from what is in the tree.
+#
+# **That is the check the whole generated-client arrangement exists for.** Without it,
+# someone changes a response shape, forgets to regenerate, and TypeScript then confidently
+# type-checks the dashboard against an API that no longer exists — surfacing at runtime as
+# a blank panel rather than at build time as an error.
+
+name: web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "src/cas/api/**"
+      - ".github/workflows/web.yml"
+  pull_request:
+    paths:
+      - "web/**"
+      - "src/cas/api/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: web
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # `ci` not `install`: it installs exactly the lockfile and fails if package.json and
+      # the lockfile disagree, which is the point of committing one.
+      - run: npm ci
+
+      - name: The committed API client matches the schema
+        run: npm run api:check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+  schema:
+    name: The committed schema matches the API
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - run: uv sync --frozen
+
+      # The other half of the same guarantee. `api:check` proves the client matches
+      # `openapi.json`; this proves `openapi.json` matches the code. Only both together
+      # rule out drift — either alone leaves a link in the chain unchecked.
+      - name: Regenerate and compare
+        run: |
+          uv run python scripts/generate_openapi.py > /tmp/openapi.fresh.json
+          if ! diff -q web/openapi.json /tmp/openapi.fresh.json > /dev/null; then
+            echo "::error::web/openapi.json is stale. Run: uv run python scripts/generate_openapi.py > web/openapi.json"
+            diff web/openapi.json /tmp/openapi.fresh.json | head -40
+            exit 1
+          fi
+          echo "web/openapi.json is current."

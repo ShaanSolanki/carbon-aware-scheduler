@@ -1,0 +1,1101 @@
+{
+  "components": {
+    "schemas": {
+      "ForecastHealthResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "cache": {
+            "title": "Cache",
+            "type": "string"
+          },
+          "models": {
+            "additionalProperties": true,
+            "title": "Models",
+            "type": "object"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          },
+          "ttl_s": {
+            "title": "Ttl S",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "region",
+          "ready",
+          "cache",
+          "ttl_s",
+          "models"
+        ],
+        "title": "ForecastHealthResponse",
+        "type": "object"
+      },
+      "ForecastPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "q10": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q10"
+          },
+          "q50": {
+            "title": "Q50",
+            "type": "number"
+          },
+          "q90": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q90"
+          },
+          "ts": {
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "q50",
+          "q10",
+          "q90"
+        ],
+        "title": "ForecastPoint",
+        "type": "object"
+      },
+      "ForecastResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "calibrated": {
+            "title": "Calibrated",
+            "type": "boolean"
+          },
+          "caveats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Caveats",
+            "type": "array"
+          },
+          "degraded": {
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "horizon_h": {
+            "title": "Horizon H",
+            "type": "integer"
+          },
+          "issued_at": {
+            "title": "Issued At",
+            "type": "string"
+          },
+          "model_variant": {
+            "title": "Model Variant",
+            "type": "string"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          }
+        },
+        "required": [
+          "region",
+          "issued_at",
+          "horizon_h",
+          "model_variant",
+          "model_version",
+          "calibrated",
+          "degraded",
+          "caveats",
+          "points"
+        ],
+        "title": "ForecastResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "region": {
+            "title": "Region",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "region"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "IntensityPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "intensity": {
+            "title": "Intensity",
+            "type": "number"
+          },
+          "is_estimated": {
+            "title": "Is Estimated",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "ts": {
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "intensity",
+          "is_estimated",
+          "source"
+        ],
+        "title": "IntensityPoint",
+        "type": "object"
+      },
+      "IntensityResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntensityPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hours": {
+            "title": "Hours",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/IntensityPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          }
+        },
+        "required": [
+          "region",
+          "hours",
+          "current",
+          "points"
+        ],
+        "title": "IntensityResponse",
+        "type": "object"
+      },
+      "JobListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/JobSummary"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "unknown_state": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown State"
+          }
+        },
+        "required": [
+          "state",
+          "count",
+          "jobs"
+        ],
+        "title": "JobListResponse",
+        "type": "object"
+      },
+      "JobSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned_slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Slot"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "cpu_cores": {
+            "title": "Cpu Cores",
+            "type": "number"
+          },
+          "deadline": {
+            "title": "Deadline",
+            "type": "string"
+          },
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
+          },
+          "duration_est_s": {
+            "title": "Duration Est S",
+            "type": "integer"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "latest_safe_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Safe Start"
+          },
+          "mem_gb": {
+            "title": "Mem Gb",
+            "type": "number"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "rejection_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Reason"
+          },
+          "seconds_until_forced": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Until Forced"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "submitted_at": {
+            "title": "Submitted At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "state",
+          "external_ref",
+          "submitted_at",
+          "deadline",
+          "duration_est_s",
+          "cpu_cores",
+          "mem_gb",
+          "region",
+          "assigned_slot",
+          "latest_safe_start",
+          "seconds_until_forced",
+          "dispatched_at",
+          "completed_at",
+          "rejection_reason"
+        ],
+        "title": "JobSummary",
+        "type": "object"
+      },
+      "ProblemResponse": {
+        "additionalProperties": false,
+        "description": "RFC7807, as CONVENTIONS \u00a73 specifies.\n\nDeclared so the generated client knows an error body has a stable `type` URI to branch\non, rather than discovering it by reading the Python.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status"
+        ],
+        "title": "ProblemResponse",
+        "type": "object"
+      },
+      "RegionStatsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actual_gco2": {
+            "title": "Actual Gco2",
+            "type": "number"
+          },
+          "avoided_gco2": {
+            "title": "Avoided Gco2",
+            "type": "number"
+          },
+          "counterfactual_gco2": {
+            "title": "Counterfactual Gco2",
+            "type": "number"
+          },
+          "jobs": {
+            "title": "Jobs",
+            "type": "integer"
+          },
+          "mean_slack_h": {
+            "title": "Mean Slack H",
+            "type": "number"
+          },
+          "negative_jobs": {
+            "title": "Negative Jobs",
+            "type": "integer"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          },
+          "saving_share": {
+            "title": "Saving Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "region",
+          "jobs",
+          "avoided_gco2",
+          "actual_gco2",
+          "counterfactual_gco2",
+          "saving_share",
+          "mean_slack_h",
+          "negative_jobs"
+        ],
+        "title": "RegionStatsResponse",
+        "type": "object"
+      },
+      "StatsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actual_gco2": {
+            "title": "Actual Gco2",
+            "type": "number"
+          },
+          "avoided_gco2": {
+            "title": "Avoided Gco2",
+            "type": "number"
+          },
+          "by_region": {
+            "items": {
+              "$ref": "#/components/schemas/RegionStatsResponse"
+            },
+            "title": "By Region",
+            "type": "array"
+          },
+          "counterfactual_gco2": {
+            "title": "Counterfactual Gco2",
+            "type": "number"
+          },
+          "deadline_violations": {
+            "title": "Deadline Violations",
+            "type": "integer"
+          },
+          "healthy": {
+            "title": "Healthy",
+            "type": "boolean"
+          },
+          "jobs": {
+            "title": "Jobs",
+            "type": "integer"
+          },
+          "mean_slack_h": {
+            "title": "Mean Slack H",
+            "type": "number"
+          },
+          "negative_jobs": {
+            "title": "Negative Jobs",
+            "type": "integer"
+          },
+          "rejected_jobs": {
+            "title": "Rejected Jobs",
+            "type": "integer"
+          },
+          "saving_share": {
+            "title": "Saving Share",
+            "type": "number"
+          },
+          "slack_consumed_h": {
+            "title": "Slack Consumed H",
+            "type": "number"
+          }
+        },
+        "required": [
+          "jobs",
+          "avoided_gco2",
+          "actual_gco2",
+          "counterfactual_gco2",
+          "saving_share",
+          "mean_slack_h",
+          "slack_consumed_h",
+          "deadline_violations",
+          "negative_jobs",
+          "rejected_jobs",
+          "healthy",
+          "by_region"
+        ],
+        "title": "StatsResponse",
+        "type": "object"
+      },
+      "SubmitJobRequest": {
+        "additionalProperties": false,
+        "description": "The submission body, flat as ARCHITECTURE \u00a710 specifies.\n\nFlat on the wire, nested in the domain: `resources` groups cores and memory because\nthe energy model takes them together, but a client should not have to know that.",
+        "properties": {
+          "cpu_cores": {
+            "exclusiveMinimum": 0.0,
+            "title": "Cpu Cores",
+            "type": "number"
+          },
+          "deadline": {
+            "format": "date-time",
+            "title": "Deadline",
+            "type": "string"
+          },
+          "duration_est_s": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Est S",
+            "type": "integer"
+          },
+          "energy_estimate_kwh": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Energy Estimate Kwh"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "mem_gb": {
+            "exclusiveMinimum": 0.0,
+            "title": "Mem Gb",
+            "type": "number"
+          },
+          "region_flexible": {
+            "default": false,
+            "title": "Region Flexible",
+            "type": "boolean"
+          },
+          "region_pref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Pref"
+          }
+        },
+        "required": [
+          "deadline",
+          "duration_est_s",
+          "cpu_cores",
+          "mem_gb"
+        ],
+        "title": "SubmitJobRequest",
+        "type": "object"
+      },
+      "SubmitJobResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "latest_safe_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Safe Start"
+          },
+          "margin_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin S"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "state",
+          "latest_safe_start",
+          "margin_s"
+        ],
+        "title": "SubmitJobResponse",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Carbon-Aware Compute Scheduler",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Healthz",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/healthz/forecast": {
+      "get": {
+        "description": "Readiness of the forecast models specifically.\n\nReturns 503 when no model can be loaded. A service answering 200 while holding no\nmodel is exactly the failure a health check exists to catch.\n\n**Not `/healthz`.** That path is the API's own liveness, and mounting two handlers\nthere meant whichever router was included first silently shadowed the other \u2014 so a\nmissing model could have taken down a probe that was only ever meant to say \"the\nprocess is up\". Same split as the webhook's `/healthz/webhook`.",
+        "operationId": "forecast_healthz",
+        "parameters": [
+          {
+            "description": "Region to report model status for.",
+            "in": "query",
+            "name": "region",
+            "required": false,
+            "schema": {
+              "default": "UK",
+              "description": "Region to report model status for.",
+              "title": "Region",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastHealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forecast Healthz",
+        "tags": [
+          "forecast"
+        ]
+      }
+    },
+    "/v1/forecast": {
+      "get": {
+        "description": "Point forecast (q50) with a q10-q90 band, plus the provenance to judge it.",
+        "operationId": "forecast",
+        "parameters": [
+          {
+            "description": "Region code, e.g. UK.",
+            "in": "query",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "description": "Region code, e.g. UK.",
+              "title": "Region",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Hours ahead.",
+            "in": "query",
+            "name": "horizon_h",
+            "required": false,
+            "schema": {
+              "default": 48,
+              "description": "Hours ahead.",
+              "maximum": 48,
+              "minimum": 1,
+              "title": "Horizon H",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemResponse"
+                }
+              }
+            },
+            "description": "No model available for the region."
+          }
+        },
+        "summary": "Forecast",
+        "tags": [
+          "forecast"
+        ]
+      }
+    },
+    "/v1/intensity": {
+      "get": {
+        "description": "Observed intensity over the last `hours`, oldest first.",
+        "operationId": "read_intensity",
+        "parameters": [
+          {
+            "description": "Region code, e.g. UK.",
+            "in": "query",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "description": "Region code, e.g. UK.",
+              "title": "Region",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 168,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntensityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Intensity",
+        "tags": [
+          "intensity"
+        ]
+      }
+    },
+    "/v1/jobs": {
+      "get": {
+        "description": "Jobs, newest first, for the deferred queue and the dispatch timeline (T5.5).\n\n**Ordered by `latest_safe_start` when listing live jobs**, because that is the order\nthe Deadline Safety Guard will act in \u2014 a queue view sorted by submission time would\nshow a different order from the one the system is actually working to, which is\nprecisely the thing an operator is looking at this screen to understand.",
+        "operationId": "list_jobs",
+        "parameters": [
+          {
+            "description": "Filter by job state, e.g. QUEUED or DISPATCHED.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by job state, e.g. QUEUED or DISPATCHED.",
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Jobs",
+        "tags": [
+          "jobs"
+        ]
+      },
+      "post": {
+        "description": "Submit a job. 202 when queued, 422 with a reason when it can never run.",
+        "operationId": "submit_job",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The job can never run, or the request body is malformed."
+          }
+        },
+        "summary": "Submit Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/v1/stats": {
+      "get": {
+        "description": "Cumulative results, overall and per region.",
+        "operationId": "read_stats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Stats",
+        "tags": [
+          "stats"
+        ]
+      }
+    }
+  }
+}
