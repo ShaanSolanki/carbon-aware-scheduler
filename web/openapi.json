@@ -1096,6 +1096,28 @@
           "stats"
         ]
       }
+    },
+    "/v1/stream": {
+      "get": {
+        "description": "Live events, as `text/event-stream`.",
+        "operationId": "stream",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "An SSE stream of scheduler events."
+          }
+        },
+        "summary": "Stream",
+        "tags": [
+          "stream"
+        ]
+      }
     }
   }
 }

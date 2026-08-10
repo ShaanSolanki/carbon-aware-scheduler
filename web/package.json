@@ -11,7 +11,10 @@
     "lint": "eslint src --max-warnings 0",
     "//api": "Regenerates the typed client from the committed OpenAPI document. The document itself comes from `uv run python scripts/generate_openapi.py`, which needs no server — so this whole chain works on a fresh checkout with nothing running.",
     "api": "openapi-typescript ./openapi.json -o src/api/schema.d.ts",
-    "api:check": "node scripts/assert-client-current.mjs"
+    "api:check": "node scripts/assert-client-current.mjs",
+    "//format": "Reads .prettierrc.json. Added because running bare `npx prettier` picked up Prettier's defaults — double quotes and semicolons — and rewrote every file away from the style the codebase was written in. The config makes the house style explicit rather than something each edit has to remember.",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,json,html}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"*.{ts,json,html}\""
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -25,6 +28,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "openapi-typescript": "^7.4.4",
+    "prettier": "^3.9.6",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.3"

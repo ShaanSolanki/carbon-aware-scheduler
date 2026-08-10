@@ -21,6 +21,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 
 from cas.core.db import create_engine, create_session_factory
+from cas.core.events import RedisPublisher
 from cas.core.logging import configure_logging, get_logger
 from cas.core.settings import load_settings
 from cas.forecast.service import ForecastService, registry_from_settings
@@ -110,12 +111,19 @@ async def main() -> None:
 
     redis = aioredis.from_url(settings.redis.url)
 
+    # One publisher shared by every component, so the dashboard sees the whole system on
+    # one stream. Constructed first because everything below takes it. Failures inside it
+    # are swallowed by design — see `cas.core.events`.
+    publisher = RedisPublisher(redis)
+
     cluster = KubernetesClusterClient()
     controller = JobController(cluster)
     # One dispatcher instance: the supervisor polls exactly the thing that dispatched, and
     # the wrapper only tells the supervisor which handles to ask about.
     k8s_dispatcher = K8sDispatcher(controller, cluster)
-    supervisor = ExecutionSupervisor(session_factory=session_factory, dispatcher=k8s_dispatcher)
+    supervisor = ExecutionSupervisor(
+        session_factory=session_factory, dispatcher=k8s_dispatcher, events=publisher
+    )
     # Every dispatch — the guard's and the releaser's alike — goes through the wrapper, so
     # the supervisor learns about the work and can drive it to COMPLETED. Without it
     # nothing advances DISPATCHED -> RUNNING -> COMPLETED, no attribution is ever computed,
@@ -137,6 +145,7 @@ async def main() -> None:
         scheduler=settings.scheduler,
         energy=settings.energy,
         region=region,
+        events=publisher,
     )
     guard = DeadlineGuard(
         session_factory=session_factory,
@@ -144,6 +153,7 @@ async def main() -> None:
         guard=settings.guard,
         forecast=forecast,
         region=region,
+        events=publisher,
     )
     # Without this, `assigned_slot` is never acted on and every job is released by the
     # guard at its deadline bound — carbon-blind, while still meeting every deadline and
@@ -152,6 +162,7 @@ async def main() -> None:
         session_factory=session_factory,
         dispatcher=dispatcher,
         region=region,
+        events=publisher,
     )
     log.info(
         "run.starting",

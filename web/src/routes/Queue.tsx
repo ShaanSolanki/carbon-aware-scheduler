@@ -15,25 +15,30 @@
 import { api, type Job } from '@/api/client'
 import { EmptyState, ErrorState, Panel, Skeleton } from '@/components/Panel'
 import { hours as formatHours, stamp } from '@/lib/format'
+import { useRevision } from '@/lib/stream'
 import { usePolling } from '@/lib/usePolling'
 
 export function Queue() {
+  // Both job state and plan changes move this view: a job entering the queue is the first,
+  // the solver moving its slot is the second.
+  const jobRev = useRevision('job_state')
+  const planRev = useRevision('plan')
+  const rev = jobRev + planRev
+
   const { data, error, loading, reload } = usePolling(
     (signal) => api.jobs({ state: 'QUEUED', signal }),
     30_000,
+    rev,
   )
 
-  const scheduled = usePolling((signal) => api.jobs({ state: 'SCHEDULED', signal }), 30_000)
+  const scheduled = usePolling((signal) => api.jobs({ state: 'SCHEDULED', signal }), 30_000, rev)
 
   const jobs = [...(data?.jobs ?? []), ...(scheduled.data?.jobs ?? [])].sort(
     (a, b) => (a.seconds_until_forced ?? Infinity) - (b.seconds_until_forced ?? Infinity),
   )
 
   return (
-    <Panel
-      title="Deferred queue"
-      subtitle="Jobs waiting for a cleaner window, most urgent first."
-    >
+    <Panel title="Deferred queue" subtitle="Jobs waiting for a cleaner window, most urgent first.">
       {loading ? <Skeleton height={240} /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
 

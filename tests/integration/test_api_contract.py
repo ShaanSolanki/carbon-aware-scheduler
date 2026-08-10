@@ -162,6 +162,21 @@ class TestTheDocumentIsNotEmpty:
             f"`unknown`: {untyped}"
         )
 
+    def test_a_non_json_endpoint_does_not_claim_to_be_json(self):
+        """`/v1/stream` is `text/event-stream` and must say so.
+
+        FastAPI advertises `application/json` with an empty schema for any route whose
+        `response_class` does not declare a media type — which is how a server-sent-event
+        stream ended up documented as an untyped JSON endpoint. The check above caught it;
+        this one pins the fix, because the failure is invisible at runtime (the response is
+        correct either way) and only shows up in the generated client.
+        """
+        from cas.api.app import schema
+
+        content = schema()["paths"]["/v1/stream"]["get"]["responses"]["200"]["content"]  # type: ignore[index]
+
+        assert set(content) == {"text/event-stream"}
+
     def test_every_referenced_component_resolves(self):
         """No dangling `$ref`.
 

@@ -15,9 +15,7 @@ export function Panel({ title, subtitle, children, actions }: PanelProps) {
       <header className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold">{title}</h1>
-          {subtitle ? (
-            <p className="mt-1 text-sm text-[--color-ink-muted]">{subtitle}</p>
-          ) : null}
+          {subtitle ? <p className="mt-1 text-sm text-[--color-ink-muted]">{subtitle}</p> : null}
         </div>
         {actions}
       </header>

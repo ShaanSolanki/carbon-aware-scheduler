@@ -106,7 +106,9 @@ export const api = {
 
   /** `state` filters server-side. An unrecognised state comes back as an empty list with
    *  `unknown_state: true` rather than an error — see the router for why. */
-  jobs: (options: { state?: string; limit?: number; signal?: AbortSignal } = {}): Promise<JobList> =>
+  jobs: (
+    options: { state?: string; limit?: number; signal?: AbortSignal } = {},
+  ): Promise<JobList> =>
     get<JobList>('/v1/jobs', {
       query: { state: options.state, limit: options.limit },
       ...(options.signal ? { signal: options.signal } : {}),

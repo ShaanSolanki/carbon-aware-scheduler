@@ -15,12 +15,19 @@ from __future__ import annotations
 import contextlib
 from collections.abc import AsyncIterator
 
+import redis.asyncio as aioredis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from cas.api import forecast_router, intensity_router, jobs_router, stats_router
+from cas.api import (
+    forecast_router,
+    intensity_router,
+    jobs_router,
+    stats_router,
+    stream_router,
+)
 from cas.api.schemas import HealthResponse
 from cas.core.db import create_engine, create_session_factory
 from cas.core.logging import configure_logging, get_logger
@@ -44,6 +51,7 @@ def create_app(
     settings: Settings,
     forecast: ForecastService | None = None,
     cors_origins: list[str] | None = None,
+    redis: aioredis.Redis[bytes] | None = None,
 ) -> FastAPI:
     """Build the API around already-constructed dependencies."""
     app = FastAPI(
@@ -80,11 +88,16 @@ def create_app(
     jobs_router.set_session_factory(session_factory)
     stats_router.set_session_factory(session_factory)
     intensity_router.set_session_factory(session_factory)
+    # Optional: without it `/v1/stream` answers `unavailable` and the dashboard polls.
+    # The API must start and serve every other endpoint with no event bus present.
+    if redis is not None:
+        stream_router.set_redis(redis)
 
     app.include_router(forecast_router.router, tags=["forecast"])
     app.include_router(intensity_router.router, tags=["intensity"])
     app.include_router(jobs_router.router, tags=["jobs"])
     app.include_router(stats_router.router, tags=["stats"])
+    app.include_router(stream_router.router, tags=["stream"])
 
     @app.get("/healthz", tags=["meta"], response_model=HealthResponse)
     async def healthz() -> JSONResponse:
@@ -125,6 +138,7 @@ def build() -> FastAPI:
         settings=settings,
         forecast=forecast,
         cors_origins=settings.api.cors_origins,
+        redis=aioredis.from_url(settings.redis.url),
     )
     app.state.engine = engine
     app.router.lifespan_context = _lifespan

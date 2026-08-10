@@ -17,10 +17,16 @@
 import { api, type RegionStats, type Stats } from '@/api/client'
 import { ErrorState, Panel, Skeleton } from '@/components/Panel'
 import { carbon, hours, share } from '@/lib/format'
+import { useRevision } from '@/lib/stream'
 import { usePolling } from '@/lib/usePolling'
 
 export function Savings() {
-  const { data, error, loading, reload } = usePolling((signal) => api.stats(signal), 60_000)
+  // Totals only move when a job completes, which is a job_state event.
+  const { data, error, loading, reload } = usePolling(
+    (signal) => api.stats(signal),
+    60_000,
+    useRevision('job_state'),
+  )
 
   return (
     <div className="flex flex-col gap-4">
@@ -50,8 +56,8 @@ function Headline({ data }: { data: Stats }) {
       <div className="rounded-md border border-dashed border-[--color-line] p-8 text-center">
         <p className="text-sm font-medium">No completed jobs yet</p>
         <p className="mt-1 text-sm text-[--color-ink-muted]">
-          Attribution runs when a job finishes. Nothing has been measured, which is not the
-          same as nothing having been saved.
+          Attribution runs when a job finishes. Nothing has been measured, which is not the same as
+          nothing having been saved.
         </p>
       </div>
     )
@@ -64,7 +70,9 @@ function Headline({ data }: { data: Stats }) {
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span
           className="text-5xl font-semibold tabular-nums"
-          style={{ color: positive ? 'var(--color-clean)' : 'var(--color-dirty)' }}
+          style={{
+            color: positive ? 'var(--color-clean)' : 'var(--color-dirty)',
+          }}
         >
           {carbon(data.avoided_gco2)}
         </span>

@@ -15,7 +15,7 @@
       // Applied before first paint. Reading the preference inside React would mean one
       // frame of the wrong theme on every load — which on a projector, in a dark room, is
       // a white flash the whole room sees.
-      (() => {
+      ;(() => {
         const stored = localStorage.getItem('cas-theme')
         const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
         const dark = stored ? stored === 'dark' : prefersDark

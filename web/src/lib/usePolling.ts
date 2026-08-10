@@ -29,6 +29,15 @@ export interface PollState<T> {
 export function usePolling<T>(
   fetcher: (signal: AbortSignal) => Promise<T>,
   intervalMs = 30_000,
+  /**
+   * Refetch whenever this value changes — a revision counter from `useRevision` (T5.6).
+   *
+   * The interval stays as it is rather than being lengthened now that events exist. The
+   * stream is best-effort (Redis pub/sub drops messages with no subscriber), so the poll
+   * remains the guarantee; events only shorten the typical delay from "up to one interval"
+   * to "about immediately".
+   */
+  refreshOn: number = 0,
 ): PollState<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<Error | null>(null)
@@ -74,7 +83,10 @@ export function usePolling<T>(
       controller.abort()
       window.clearInterval(timer)
     }
-  }, [intervalMs, tick])
+    // `refreshOn` joins the dependency list, so an incoming event re-runs the effect and
+    // refetches immediately — and resets the interval, which is what stops a poll firing a
+    // fraction of a second after an event-driven fetch has already run.
+  }, [intervalMs, tick, refreshOn])
 
   const reload = useCallback(() => setTick((n) => n + 1), [])
 

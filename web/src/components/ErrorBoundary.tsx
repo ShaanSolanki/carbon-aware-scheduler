@@ -39,8 +39,8 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="max-w-lg rounded-lg border border-[--color-line] bg-[--color-surface] p-6">
           <h1 className="text-lg font-semibold">Something in the dashboard broke</h1>
           <p className="mt-2 text-sm text-[--color-ink-muted]">
-            The scheduler itself is unaffected — this is the display layer only. Jobs
-            continue to be scheduled and deadlines continue to be guarded.
+            The scheduler itself is unaffected — this is the display layer only. Jobs continue to be
+            scheduled and deadlines continue to be guarded.
           </p>
           <pre className="mt-4 overflow-x-auto rounded bg-[--color-surface-muted] p-3 text-xs">
             {error.message}

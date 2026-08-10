@@ -5,11 +5,20 @@
  * the premise of the whole project visible in one glance: the number moves.
  */
 
-import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import {
+  Area,
+  AreaChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
 
 import { api, type IntensityPoint } from '@/api/client'
 import { EmptyState, ErrorState, Panel, Skeleton } from '@/components/Panel'
 import { band, clock, intensity } from '@/lib/format'
+import { useRevision } from '@/lib/stream'
 import { usePolling } from '@/lib/usePolling'
 
 const REGION = 'UK'
@@ -24,6 +33,7 @@ export function LiveSignal() {
   const { data, error, loading, reload } = usePolling(
     (signal) => api.intensity(REGION, 24, signal),
     60_000,
+    useRevision('intensity'),
   )
 
   return (
@@ -57,10 +67,7 @@ function Current({ value, at }: { value: number | null; at: string | null }) {
 
   return (
     <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <span
-        className="text-5xl font-semibold tabular-nums"
-        style={{ color: BAND_COLOUR[tone] }}
-      >
+      <span className="text-5xl font-semibold tabular-nums" style={{ color: BAND_COLOUR[tone] }}>
         {Math.round(value)}
       </span>
       <span className="text-[--color-ink-muted]">gCO₂/kWh</span>
@@ -70,9 +77,7 @@ function Current({ value, at }: { value: number | null; at: string | null }) {
       <span className="rounded-full bg-[--color-surface-muted] px-2.5 py-0.5 text-sm capitalize">
         {tone}
       </span>
-      {at ? (
-        <span className="text-sm text-[--color-ink-muted]">as of {clock(at)}</span>
-      ) : null}
+      {at ? <span className="text-sm text-[--color-ink-muted]">as of {clock(at)}</span> : null}
     </div>
   )
 }
@@ -118,7 +123,11 @@ function Sparkline({ points }: { points: readonly IntensityPoint[] }) {
             y={mean}
             stroke="var(--color-ink-muted)"
             strokeDasharray="4 4"
-            label={{ value: '24h mean', position: 'insideTopLeft', fontSize: 11 }}
+            label={{
+              value: '24h mean',
+              position: 'insideTopLeft',
+              fontSize: 11,
+            }}
           />
           <Tooltip
             contentStyle={{

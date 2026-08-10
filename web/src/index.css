@@ -38,7 +38,12 @@ body,
 body {
   background-color: var(--color-surface-muted);
   color: var(--color-ink);
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
   /* Tabular figures so a live-updating number does not shift its own layout every time a
      digit changes — visibly distracting on a dashboard that refreshes. */
   font-variant-numeric: tabular-nums;

@@ -28,7 +28,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from cas.core import events
 from cas.core.db import session_scope
+from cas.core.events import EventPublisher, NullPublisher
 from cas.core.logging import get_logger
 from cas.core.metrics import DISPATCH_FAILURES
 from cas.core.states import JobState, is_allowed
@@ -63,10 +65,13 @@ class ExecutionSupervisor:
         session_factory: async_sessionmaker[AsyncSession],
         dispatcher: Dispatcher,
         poll_interval_s: float = POLL_INTERVAL_S,
+        events: EventPublisher | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._dispatcher = dispatcher
         self._poll_interval_s = poll_interval_s
+        #: Defaults to a no-op, so nothing here requires an event bus to work.
+        self._events = events or NullPublisher()
         #: `job_id -> executor handle`, for work this process dispatched.
         self._handles: dict[UUID, str] = {}
 
@@ -120,6 +125,16 @@ class ExecutionSupervisor:
                     await self._dispatcher.release(handle)
                 elif status.state is ExecutionState.UNKNOWN:
                     lost.append(job_id)
+
+        # Announced only after the session has committed. Publishing inside the block would
+        # tell the dashboard a job had completed before the row saying so was durable, and
+        # a rollback would leave the two permanently disagreeing.
+        for job_id, state in (
+            [(j, JobState.RUNNING) for j in started]
+            + [(j, JobState.COMPLETED) for j in completed]
+            + [(j, JobState.FAILED) for j in failed]
+        ):
+            await self._events.publish(events.job_state(job_id=str(job_id), state=state.value))
 
         return SupervisionPass(
             tracked=tracked,

@@ -33,6 +33,8 @@ import redis.asyncio as aioredis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cas.core.db import session_scope
+from cas.core.events import EventPublisher, NullPublisher
+from cas.core.events import plan as plan_event
 from cas.core.logging import get_logger
 from cas.core.metrics import SCHEDULER_TICKS
 from cas.core.models import ResourceEstimate
@@ -82,6 +84,7 @@ class SchedulerLoop:
         energy: EnergySettings,
         region: str = "UK",
         horizon_slots: int = 48,
+        events: EventPublisher | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._forecast = forecast
@@ -89,6 +92,7 @@ class SchedulerLoop:
         self._scheduler = scheduler
         self._energy = energy
         self._region = region
+        self._events = events or NullPublisher()
         self._horizon_slots = horizon_slots
         self._runner = SolverRunner(time_limit_s=scheduler.solver_time_limit_s)
         #: The last plan that reached the database, used as the next tick's warm start.
@@ -174,6 +178,14 @@ class SchedulerLoop:
             scheduled = self._apply(session, rows, plan, built, at=now)
 
         self._last_plan = plan
+
+        # One event per tick rather than one per placement: a tick can move fifty jobs, and
+        # fifty messages would tell the dashboard the same thing fifty times. It refetches
+        # once either way.
+        if scheduled or plan.unplaceable:
+            await self._events.publish(
+                plan_event(scheduled=scheduled, unplaceable=len(plan.unplaceable))
+            )
 
         SCHEDULER_TICKS.labels(
             outcome="fell_back" if plan.stats and plan.stats.fell_back else "solved"

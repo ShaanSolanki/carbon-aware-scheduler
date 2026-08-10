@@ -40,6 +40,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cas.core.db import session_scope
+from cas.core.events import EventPublisher, NullPublisher
+from cas.core.events import job_state as event_for
 from cas.core.logging import get_logger
 from cas.core.states import JobState, is_allowed
 from cas.core.tables import JobEventRow, JobRow
@@ -96,11 +98,13 @@ class SlotReleaser:
         dispatcher: Dispatcher,
         interval_s: float = INTERVAL_S,
         region: str = "UK",
+        events: EventPublisher | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._dispatcher = dispatcher
         self._interval_s = interval_s
         self._region = region
+        self._events = events or NullPublisher()
 
     async def run_forever(self) -> None:
         """Tick until cancelled.
@@ -172,7 +176,17 @@ class SlotReleaser:
                         note="left SCHEDULED; the guard will force it at its bound",
                     )
 
-            return ReleaseTick(due=len(rows), released=tuple(released))
+            tick = ReleaseTick(due=len(rows), released=tuple(released))
+
+        # Outside the session, so the dashboard is never told about a dispatch that then
+        # rolled back. `forced=False` is what lets a live viewer tell an optimiser release
+        # from a guard rescue without refetching.
+        for release in tick.accepted:
+            await self._events.publish(
+                event_for(job_id=str(release.job_id), state=JobState.DISPATCHED.value, forced=False)
+            )
+
+        return tick
 
     async def _due(self, session: AsyncSession, *, now: datetime) -> list[JobRow]:
         """SCHEDULED jobs whose slot has opened.

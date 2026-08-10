@@ -1,0 +1,8 @@
+# Generated, and must stay byte-identical to what the generator produces.
+# `npm run api:check` regenerates the client and diffs it against the committed copy, so
+# reformatting either of these would make the check fail on a clean tree.
+openapi.json
+src/api/schema.d.ts
+
+dist
+node_modules

@@ -34,20 +34,28 @@ import {
 import { api, type IntensityPoint, type Job } from '@/api/client'
 import { EmptyState, ErrorState, Panel, Skeleton } from '@/components/Panel'
 import { band, clock, intensity as formatIntensity, stamp } from '@/lib/format'
+import { useRevision } from '@/lib/stream'
 import { usePolling } from '@/lib/usePolling'
 
 const REGION = 'UK'
 const WINDOW_H = 48
 
 export function Timeline() {
-  const curve = usePolling((signal) => api.intensity(REGION, WINDOW_H, signal), 60_000)
+  const jobRev = useRevision('job_state')
+  const curve = usePolling(
+    (signal) => api.intensity(REGION, WINDOW_H, signal),
+    60_000,
+    useRevision('intensity'),
+  )
   const dispatched = usePolling(
     (signal) => api.jobs({ state: 'COMPLETED', limit: 500, signal }),
     60_000,
+    jobRev,
   )
   const running = usePolling(
     (signal) => api.jobs({ state: 'RUNNING', limit: 500, signal }),
     60_000,
+    jobRev,
   )
 
   const error = curve.error ?? dispatched.error ?? running.error
@@ -134,7 +142,10 @@ function markers(points: readonly IntensityPoint[], jobs: readonly Job[]): Marke
 }
 
 function Chart({ points, jobs }: { points: readonly IntensityPoint[]; jobs: readonly Job[] }) {
-  const curve = points.map((p) => ({ x: new Date(p.ts).getTime(), y: p.intensity }))
+  const curve = points.map((p) => ({
+    x: new Date(p.ts).getTime(),
+    y: p.intensity,
+  }))
   const placed = markers(points, jobs)
   const chosen = placed.filter((m) => !m.forced)
   const forced = placed.filter((m) => m.forced)
@@ -162,81 +173,81 @@ function Chart({ points, jobs }: { points: readonly IntensityPoint[]; jobs: read
 
   return (
     <>
-    <div className="h-96">
-      <ResponsiveContainer width="100%" height="100%">
-        {/* The curve is the chart's own `data`, not just the Area's. Given only per-series
+      <div className="h-96">
+        <ResponsiveContainer width="100%" height="100%">
+          {/* The curve is the chart's own `data`, not just the Area's. Given only per-series
             data, Recharts cannot lay out a shared time axis and emitted a single tick for
             the whole 48 hours — a dispatch timeline whose x axis has one label is not a
             timeline. The Scatter series still carry their own data. */}
-        <ComposedChart data={curve} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-          <defs>
-            <linearGradient id="timelineFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--color-moderate)" stopOpacity={0.28} />
-              <stop offset="100%" stopColor="var(--color-moderate)" stopOpacity={0.02} />
-            </linearGradient>
-          </defs>
+          <ComposedChart data={curve} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+            <defs>
+              <linearGradient id="timelineFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--color-moderate)" stopOpacity={0.28} />
+                <stop offset="100%" stopColor="var(--color-moderate)" stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
 
-          {/* A shared numeric time axis, so the scatter and the area land on the same
+            {/* A shared numeric time axis, so the scatter and the area land on the same
               scale. A category axis would space the markers evenly regardless of when they
               happened, which would quietly destroy the only claim this chart makes. */}
-          <XAxis
-            type="number"
-            dataKey="x"
-            domain={['dataMin', 'dataMax']}
-            scale="time"
-            ticks={ticks}
-            tickFormatter={(value: number) => clock(new Date(value).toISOString())}
-            stroke="var(--color-ink-muted)"
-            fontSize={12}
-          />
-          <YAxis
-            type="number"
-            dataKey="y"
-            stroke="var(--color-ink-muted)"
-            fontSize={12}
-            width={44}
-            domain={[low, high]}
-            allowDecimals={false}
-          />
-          <ZAxis range={[70, 70]} />
+            <XAxis
+              type="number"
+              dataKey="x"
+              domain={['dataMin', 'dataMax']}
+              scale="time"
+              ticks={ticks}
+              tickFormatter={(value: number) => clock(new Date(value).toISOString())}
+              stroke="var(--color-ink-muted)"
+              fontSize={12}
+            />
+            <YAxis
+              type="number"
+              dataKey="y"
+              stroke="var(--color-ink-muted)"
+              fontSize={12}
+              width={44}
+              domain={[low, high]}
+              allowDecimals={false}
+            />
+            <ZAxis range={[70, 70]} />
 
-          <Tooltip
-            cursor={{ strokeDasharray: '3 3' }}
-            contentStyle={{
-              background: 'var(--color-surface)',
-              border: '1px solid var(--color-line)',
-              borderRadius: 8,
-            }}
-            content={<Hint />}
-          />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
+            <Tooltip
+              cursor={{ strokeDasharray: '3 3' }}
+              contentStyle={{
+                background: 'var(--color-surface)',
+                border: '1px solid var(--color-line)',
+                borderRadius: 8,
+              }}
+              content={<Hint />}
+            />
+            <Legend wrapperStyle={{ fontSize: 12 }} />
 
-          <Area
-            dataKey="y"
-            name="Measured intensity"
-            type="monotone"
-            stroke="var(--color-moderate)"
-            strokeWidth={2}
-            fill="url(#timelineFill)"
-            isAnimationActive={false}
-          />
-          <Scatter
-            data={chosen}
-            name="Dispatched by choice"
-            fill="var(--color-clean)"
-            isAnimationActive={false}
-          />
-          <Scatter
-            data={forced}
-            name="Forced by deadline"
-            fill="var(--color-dirty)"
-            shape="triangle"
-            isAnimationActive={false}
-          />
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
-    <Caption plotted={placed.length} forced={forced.length} total={jobs.length} />
+            <Area
+              dataKey="y"
+              name="Measured intensity"
+              type="monotone"
+              stroke="var(--color-moderate)"
+              strokeWidth={2}
+              fill="url(#timelineFill)"
+              isAnimationActive={false}
+            />
+            <Scatter
+              data={chosen}
+              name="Dispatched by choice"
+              fill="var(--color-clean)"
+              isAnimationActive={false}
+            />
+            <Scatter
+              data={forced}
+              name="Forced by deadline"
+              fill="var(--color-dirty)"
+              shape="triangle"
+              isAnimationActive={false}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <Caption plotted={placed.length} forced={forced.length} total={jobs.length} />
     </>
   )
 }
@@ -249,23 +260,15 @@ function Chart({ points, jobs }: { points: readonly IntensityPoint[]; jobs: read
  * "14 dispatches in this window" over a chart showing seven, which is the kind of caption
  * that discredits a figure — and would have gone into the thesis.
  */
-function Caption({
-  plotted,
-  forced,
-  total,
-}: {
-  plotted: number
-  forced: number
-  total: number
-}) {
+function Caption({ plotted, forced, total }: { plotted: number; forced: number; total: number }) {
   if (plotted === 0) return null
   const older = total - plotted
 
   return (
     <p className="mt-4 text-sm text-[--color-ink-muted]">
-      {plotted} {plotted === 1 ? 'dispatch' : 'dispatches'} shown, {forced} of them forced by
-      the deadline guard. Forced dispatches are the price of never missing a deadline — they
-      are shown, not filtered out.
+      {plotted} {plotted === 1 ? 'dispatch' : 'dispatches'} shown, {forced} of them forced by the
+      deadline guard. Forced dispatches are the price of never missing a deadline — they are shown,
+      not filtered out.
       {older > 0 ? ` ${older} more ran before this window opened.` : ''}
     </p>
   )
@@ -306,7 +309,12 @@ function Hint({ active, payload }: { active?: boolean; payload?: HintPayload[] }
       <div className="text-[--color-ink-muted]">
         {formatIntensity(first.y)} · {band(first.y)}
       </div>
-      <div className="mt-1" style={{ color: first.forced ? 'var(--color-dirty)' : 'var(--color-clean)' }}>
+      <div
+        className="mt-1"
+        style={{
+          color: first.forced ? 'var(--color-dirty)' : 'var(--color-clean)',
+        }}
+      >
         {first.forced ? 'forced by the deadline guard' : 'placed by the solver'}
       </div>
     </div>

@@ -46,6 +46,8 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cas.core.db import session_scope
+from cas.core.events import EventPublisher, NullPublisher
+from cas.core.events import job_state as job_state_event
 from cas.core.logging import get_logger
 from cas.core.metrics import (
     GUARD_FORCED_DISPATCHES,
@@ -123,12 +125,16 @@ class DeadlineGuard:
         guard: GuardSettings,
         forecast: ForecastService | None = None,
         region: str = "UK",
+        events: EventPublisher | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._dispatcher = dispatcher
         self._guard = guard
         self._forecast = forecast
         self._region = region
+        #: A no-op by default. The guard must work with nothing else in the system running,
+        #: and that includes the event bus.
+        self._events = events or NullPublisher()
         #: The margin used on the previous tick. None until the first one, which is why a
         #: fresh process refreshes every bound before it trusts any of them.
         self._last_margin: timedelta | None = None
@@ -167,6 +173,17 @@ class DeadlineGuard:
         async with session_scope(self._session_factory) as session:
             overdue = await JobRepository(session).overdue_live_jobs(moment)
             violations = tuple(row.id for row in overdue)
+
+        # After the dispatches are committed, and after the invariant check — so nothing
+        # here can delay or affect either. `forced=True` is what makes a guard rescue
+        # visible as such on a live dashboard rather than looking like a normal release.
+        # `publish` cannot raise (see `cas.core.events`); the guard must not be able to
+        # fail because something is watching it.
+        for dispatch in forced:
+            if dispatch.accepted:
+                await self._events.publish(
+                    job_state_event(job_id=str(dispatch.job_id), state="DISPATCHED", forced=True)
+                )
 
         result = GuardTick(
             live_jobs=len(rows),
