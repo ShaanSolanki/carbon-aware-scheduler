@@ -89,7 +89,7 @@ def parse_deadline(raw: str, *, now: datetime) -> datetime | None:
     if not text:
         return None
 
-    relative = _parse_duration(text)
+    relative = parse_duration(text)
     if relative is not None:
         return now + relative
 
@@ -102,7 +102,14 @@ def parse_deadline(raw: str, *, now: datetime) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
-def _parse_duration(text: str) -> timedelta | None:
+def parse_duration(text: str) -> timedelta | None:
+    """`90m`, `9h`, `1h30m`, `2d` as a timedelta. `None` if it is not one.
+
+    Public because `cas submit` takes durations on the command line and must accept exactly
+    the syntax the Kubernetes annotations do. Two parsers for one syntax would be two
+    chances for them to drift apart, and the drift would show up as a deadline meaning
+    something different depending on how the job was submitted.
+    """
     match = _DURATION.fullmatch(text)
     if match is None or not any(match.groupdict().values()):
         return None
@@ -214,7 +221,7 @@ def cronjob_propagation(manifest: dict[str, Any]) -> tuple[dict[str, str], list[
 
     warnings: list[str] = []
     raw = str(annotations[DEADLINE]).strip()
-    if _parse_duration(raw) is None:
+    if parse_duration(raw) is None:
         # An absolute timestamp on a *recurring* schedule is almost certainly a mistake:
         # the first invocation might meet it and every later one is already past it. The
         # Job webhook will refuse each of those individually, so nothing breaks — but the

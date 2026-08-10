@@ -13,9 +13,12 @@ from cas.cli import (
     backtest_cmd,
     bench_cmd,
     eda_cmd,
+    eval_cmd,
     k8s_cmd,
     profile_cmd,
     quality_cmd,
+    run_cmd,
+    submit_cmd,
     train_cmd,
 )
 
@@ -53,10 +56,18 @@ backtest_cmd.register(app)
 bench_cmd.register(app)
 k8s_cmd.register(app)
 advise_cmd.register(app)
+run_cmd.register(app)
+submit_cmd.register(app)
 
 # `cas data …` is shared by more than one module, so the group is owned here. Two
 # modules each creating their own `data` Typer would hand the second one's commands
 # to a group nobody attached.
+# `cas eval …` groups the Phase 6 experiments: trace generation, replay, and the runs
+# behind the results chapter.
+eval_app = typer.Typer(name="eval", help="Evaluation experiments (Phase 6).", no_args_is_help=True)
+eval_cmd.register(eval_app)
+app.add_typer(eval_app, name="eval")
+
 data_app = typer.Typer(
     name="data", help="Inspect the stored observation series.", no_args_is_help=True
 )
