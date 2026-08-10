@@ -121,7 +121,17 @@ async def _events(request: Request) -> AsyncIterator[str]:
             # to emit a comment and to notice a client that has gone.
             message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=HEARTBEAT_S)
             if message is None:
-                yield ": ping\n\n"
+                # A named event, not an SSE comment (`: ping`). Comments keep proxies from
+                # timing the connection out, but **the browser never surfaces them to
+                # JavaScript** — so a client cannot use them to tell a live connection from
+                # a dead one.
+                #
+                # That is not hypothetical. Behind a dev proxy, killing the API left the
+                # client socket open with no data on it: no `error` fired, and the
+                # dashboard's status indicator went on claiming "Live" indefinitely while
+                # every poll behind it was failing. A named event is observable, so
+                # `useStream` can watch for silence and reconnect on its own.
+                yield "event: ping\ndata: {}\n\n"
                 continue
 
             payload = message.get("data")

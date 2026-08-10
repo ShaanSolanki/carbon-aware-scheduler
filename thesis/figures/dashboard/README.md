@@ -81,3 +81,17 @@ settled readings, and the live-signal view drew about sixty hours under a headin
 "last 24 hours, measured, not forecast" — presenting a forecast row as the current reading.
 The series looked entirely plausible. Fixed, with a regression test in
 `tests/integration/test_api_contract.py`.
+
+Three chart defects went with it: a y axis whose ticks were neither sorted nor round, a
+48-hour x axis carrying a single label, and a caption claiming "14 dispatches in this
+window" over a picture showing seven.
+
+## Note on the dotted underlines
+
+Terms of art — counterfactual, slack consumed, jobs that lost, forced by the deadline
+guard — carry a definition on hover (T5.7). A reader of the printed figure will not see
+them, so any figure used in the thesis needs its caption to define the terms it shows.
+
+The green "Live" dot in the header means the dashboard is receiving server-sent events. It
+is not a health indicator for the scheduler: the views poll regardless, and the dot going
+grey means the page is refreshing a little more slowly, nothing more.

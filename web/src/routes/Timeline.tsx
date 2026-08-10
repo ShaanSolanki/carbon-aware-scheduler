@@ -32,7 +32,7 @@ import {
 } from 'recharts'
 
 import { api, type IntensityPoint, type Job } from '@/api/client'
-import { EmptyState, ErrorState, Panel, Skeleton } from '@/components/Panel'
+import { EmptyState, ErrorState, Metric, Panel, Skeleton, StaleNotice } from '@/components/Panel'
 import { band, clock, intensity as formatIntensity, stamp } from '@/lib/format'
 import { useRevision } from '@/lib/stream'
 import { usePolling } from '@/lib/usePolling'
@@ -70,18 +70,19 @@ export function Timeline() {
       subtitle={`When each job actually ran, over the measured intensity of the last ${WINDOW_H} hours.`}
     >
       {loading ? <Skeleton height={360} /> : null}
-      {error ? <ErrorState error={error} onRetry={curve.reload} /> : null}
+      {error && points.length === 0 ? <ErrorState error={error} onRetry={curve.reload} /> : null}
+      {error && points.length > 0 ? <StaleNotice error={error} onRetry={curve.reload} /> : null}
 
-      {!loading && !error ? (
-        points.length === 0 ? (
-          <EmptyState
-            message="No intensity history"
-            hint="The collector has not stored readings for this region yet."
-          />
-        ) : (
-          <Chart points={points} jobs={jobs} />
-        )
+      {/* Empty and populated are separate branches rather than nested, because nesting
+          them under `points.length > 0` made the empty case unreachable — "no intensity
+          history" would never have rendered again. */}
+      {!loading && !error && points.length === 0 ? (
+        <EmptyState
+          message="No intensity history"
+          hint="The collector has not stored readings for this region yet."
+        />
       ) : null}
+      {!loading && points.length > 0 ? <Chart points={points} jobs={jobs} /> : null}
     </Panel>
   )
 }
@@ -266,9 +267,13 @@ function Caption({ plotted, forced, total }: { plotted: number; forced: number; 
 
   return (
     <p className="mt-4 text-sm text-[--color-ink-muted]">
-      {plotted} {plotted === 1 ? 'dispatch' : 'dispatches'} shown, {forced} of them forced by the
-      deadline guard. Forced dispatches are the price of never missing a deadline — they are shown,
-      not filtered out.
+      {plotted} {plotted === 1 ? 'dispatch' : 'dispatches'} shown, {forced} of them{' '}
+      <Metric
+        label="forced by the deadline guard"
+        explain="Released at the deadline bound rather than at the slot the solver chose, ignoring carbon entirely, because the job had run out of slack. The guard runs independently of the optimiser, so these still happen when the solver is down or a job could not be placed."
+      />
+      . Forced dispatches are the price of never missing a deadline — they are shown, not filtered
+      out.
       {older > 0 ? ` ${older} more ran before this window opened.` : ''}
     </p>
   )

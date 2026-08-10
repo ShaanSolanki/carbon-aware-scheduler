@@ -24,7 +24,7 @@ import {
 } from 'recharts'
 
 import { api, type Forecast as ForecastData } from '@/api/client'
-import { EmptyState, ErrorState, Panel, Skeleton } from '@/components/Panel'
+import { EmptyState, ErrorState, Metric, Panel, Skeleton, StaleNotice } from '@/components/Panel'
 import { clock, intensity } from '@/lib/format'
 import { usePolling } from '@/lib/usePolling'
 
@@ -39,13 +39,23 @@ export function Forecast() {
   return (
     <Panel
       title="Forecast"
-      subtitle="Predicted intensity for the next 48 hours. The shaded band is the 10th-90th percentile."
+      subtitle={
+        <>
+          Predicted intensity for the next 48 hours. The shaded band is the{' '}
+          <Metric
+            label="10th-90th percentile"
+            explain="An 80% prediction interval from quantile regression, corrected by split-conformal calibration. The raw interval covered only 65% of observations; calibration brought it to 80.5%. The Deadline Safety Guard sizes its margin from this width, so a wider band means jobs are dispatched earlier."
+          />
+          .
+        </>
+      }
       actions={data ? <Provenance data={data} /> : null}
     >
       {loading ? <Skeleton height={320} /> : null}
-      {error ? <ErrorState error={error} onRetry={reload} /> : null}
+      {error && !data ? <ErrorState error={error} onRetry={reload} /> : null}
+      {error && data ? <StaleNotice error={error} onRetry={reload} /> : null}
 
-      {data && !error ? (
+      {data ? (
         data.points.length === 0 ? (
           <EmptyState
             message="No forecast available"

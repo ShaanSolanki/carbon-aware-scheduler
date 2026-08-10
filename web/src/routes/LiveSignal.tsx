@@ -16,7 +16,7 @@ import {
 } from 'recharts'
 
 import { api, type IntensityPoint } from '@/api/client'
-import { EmptyState, ErrorState, Panel, Skeleton } from '@/components/Panel'
+import { EmptyState, ErrorState, Metric, Panel, Skeleton, StaleNotice } from '@/components/Panel'
 import { band, clock, intensity } from '@/lib/format'
 import { useRevision } from '@/lib/stream'
 import { usePolling } from '@/lib/usePolling'
@@ -42,9 +42,12 @@ export function LiveSignal() {
       subtitle={`Observed grid intensity for ${REGION}, last 24 hours. Measured, not forecast.`}
     >
       {loading ? <Skeleton height={280} /> : null}
-      {error ? <ErrorState error={error} onRetry={reload} /> : null}
+      {/* Only when nothing has ever loaded. A failed *refresh* keeps the chart and adds a
+          notice above it — see `StaleNotice`. */}
+      {error && !data ? <ErrorState error={error} onRetry={reload} /> : null}
+      {error && data ? <StaleNotice error={error} onRetry={reload} /> : null}
 
-      {data && !error ? (
+      {data ? (
         data.points.length === 0 ? (
           <EmptyState
             message="No observations yet"
@@ -75,7 +78,10 @@ function Current({ value, at }: { value: number | null; at: string | null }) {
           reliably separate the green from the red, and a viva panel is not the place to
           find that out. */}
       <span className="rounded-full bg-[--color-surface-muted] px-2.5 py-0.5 text-sm capitalize">
-        {tone}
+        <Metric
+          label={tone}
+          explain="Clean below 150 gCO2/kWh, moderate below 300, dirty above. Thresholds are presentation only — the scheduler optimises against the continuous value, never against these bands."
+        />
       </span>
       {at ? <span className="text-sm text-[--color-ink-muted]">as of {clock(at)}</span> : null}
     </div>

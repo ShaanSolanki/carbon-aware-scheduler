@@ -13,7 +13,7 @@
  */
 
 import { api, type Job } from '@/api/client'
-import { EmptyState, ErrorState, Panel, Skeleton } from '@/components/Panel'
+import { EmptyState, ErrorState, Metric, Panel, Skeleton, StaleNotice } from '@/components/Panel'
 import { hours as formatHours, stamp } from '@/lib/format'
 import { useRevision } from '@/lib/stream'
 import { usePolling } from '@/lib/usePolling'
@@ -40,9 +40,10 @@ export function Queue() {
   return (
     <Panel title="Deferred queue" subtitle="Jobs waiting for a cleaner window, most urgent first.">
       {loading ? <Skeleton height={240} /> : null}
-      {error ? <ErrorState error={error} onRetry={reload} /> : null}
+      {error && !data ? <ErrorState error={error} onRetry={reload} /> : null}
+      {error && data ? <StaleNotice error={error} onRetry={reload} /> : null}
 
-      {!loading && !error ? (
+      {!loading && data ? (
         jobs.length === 0 ? (
           <EmptyState
             message="No deferred jobs"
@@ -68,9 +69,19 @@ function Table({ jobs }: { jobs: readonly Job[] }) {
             <th className="py-2 pr-4 font-medium">Job</th>
             <th className="py-2 pr-4 font-medium">State</th>
             <th className="py-2 pr-4 font-medium">Resources</th>
-            <th className="py-2 pr-4 font-medium">Assigned slot</th>
+            <th className="py-2 pr-4 font-medium">
+              <Metric
+                label="Assigned slot"
+                explain="Where the CP-SAT solver placed this job: the hour it expects to be cheapest in carbon terms while still meeting the deadline. Re-optimised every tick until the slot arrives."
+              />
+            </th>
             <th className="py-2 pr-4 font-medium">Deadline</th>
-            <th className="py-2 font-medium">Forced dispatch in</th>
+            <th className="py-2 font-medium">
+              <Metric
+                label="Forced dispatch in"
+                explain="Time until the Deadline Safety Guard runs this job regardless of carbon. Computed from the deadline minus the duration minus a safety margin sized from forecast uncertainty, so it moves as the forecast changes."
+              />
+            </th>
           </tr>
         </thead>
         <tbody>

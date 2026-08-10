@@ -15,7 +15,7 @@
  */
 
 import { api, type RegionStats, type Stats } from '@/api/client'
-import { ErrorState, Panel, Skeleton } from '@/components/Panel'
+import { ErrorState, Metric, Panel, Skeleton, StaleNotice } from '@/components/Panel'
 import { carbon, hours, share } from '@/lib/format'
 import { useRevision } from '@/lib/stream'
 import { usePolling } from '@/lib/usePolling'
@@ -35,11 +35,12 @@ export function Savings() {
         subtitle="Measured against what each job would have emitted had it run on submission."
       >
         {loading ? <Skeleton height={200} /> : null}
-        {error ? <ErrorState error={error} onRetry={reload} /> : null}
-        {data && !error ? <Headline data={data} /> : null}
+        {error && !data ? <ErrorState error={error} onRetry={reload} /> : null}
+        {error && data ? <StaleNotice error={error} onRetry={reload} /> : null}
+        {data ? <Headline data={data} /> : null}
       </Panel>
 
-      {data && !error && data.by_region.length > 0 ? (
+      {data && data.by_region.length > 0 ? (
         <Panel title="By region" subtitle="Where the saving came from.">
           <RegionTable regions={data.by_region} />
         </Panel>
@@ -85,10 +86,26 @@ function Headline({ data }: { data: Stats }) {
       </div>
 
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Figure label="Actual" value={carbon(data.actual_gco2)} />
-        <Figure label="Counterfactual" value={carbon(data.counterfactual_gco2)} />
-        <Figure label="Mean slack" value={hours(data.mean_slack_h)} />
-        <Figure label="Slack consumed" value={hours(data.slack_consumed_h)} />
+        <Figure
+          label="Actual"
+          explain="What the completed jobs actually emitted, integrating measured grid intensity over the interval each one really ran for."
+          value={carbon(data.actual_gco2)}
+        />
+        <Figure
+          label="Counterfactual"
+          explain="What the same jobs would have emitted had each run immediately on submission instead of being deferred. Built from measured intensity, never from the forecast — otherwise the saving would partly measure the model rather than the grid."
+          value={carbon(data.counterfactual_gco2)}
+        />
+        <Figure
+          label="Mean slack"
+          explain="Average time between a job's deadline and the earliest it could have finished. Slack is the raw material the scheduler spends: no slack, no room to wait for cleaner power."
+          value={hours(data.mean_slack_h)}
+        />
+        <Figure
+          label="Slack consumed"
+          explain="Total delay actually taken across all jobs. The cost side of the trade — this is what the carbon saving was bought with."
+          value={hours(data.slack_consumed_h)}
+        />
       </dl>
 
       <Honesty data={data} />
@@ -96,10 +113,12 @@ function Headline({ data }: { data: Stats }) {
   )
 }
 
-function Figure({ label, value }: { label: string; value: string }) {
+function Figure({ label, explain, value }: { label: string; explain: string; value: string }) {
   return (
     <div className="rounded-md border border-[--color-line] p-3">
-      <dt className="text-sm text-[--color-ink-muted]">{label}</dt>
+      <dt className="text-sm text-[--color-ink-muted]">
+        <Metric label={label} explain={explain} />
+      </dt>
       <dd className="mt-1 font-medium tabular-nums">{value}</dd>
     </div>
   )
@@ -114,18 +133,24 @@ function Honesty({ data }: { data: Stats }) {
       // The project's central claim. Anything other than zero is the result, not a detail.
       bad: data.deadline_violations > 0,
       note: 'Jobs that finished after their deadline. The guarantee this system is built on.',
+      explain:
+        'The central claim of the project: zero, under every fault the property suite injects. Anything else is the headline result, not a footnote — a scheduler can hit any carbon target by simply missing deadlines.',
     },
     {
       label: 'Jobs that lost',
       value: data.negative_jobs,
       bad: data.negative_jobs > 0,
       note: 'Deferred and ended up dirtier than running immediately. Counted, not floored at zero.',
+      explain:
+        'Jobs where waiting made things worse, because the forecast was wrong. They are summed into the total with their real negative sign rather than clamped to zero, so the headline figure is a net result and not a best case.',
     },
     {
       label: 'Rejected at submission',
       value: data.rejected_jobs,
       bad: false,
       note: 'Refused because they could never meet their deadline. Refusing work is a way to fake a good record.',
+      explain:
+        'Jobs rejected at submission because no placement could meet the deadline. Shown because refusing awkward work is the other way to manufacture a perfect deadline record, and a reader needs to see it was not done here.',
     },
   ]
 
@@ -144,7 +169,9 @@ function Honesty({ data }: { data: Stats }) {
               >
                 {row.value}
               </span>
-              <span className="text-sm">{row.label}</span>
+              <span className="text-sm">
+                <Metric label={row.label} explain={row.explain} />
+              </span>
             </div>
             <p className="mt-1 text-xs text-[--color-ink-muted]">{row.note}</p>
           </div>
