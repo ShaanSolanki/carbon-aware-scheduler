@@ -80,6 +80,9 @@ function Current({ value, at }: { value: number | null; at: string | null }) {
 function Sparkline({ points }: { points: readonly IntensityPoint[] }) {
   const values = points.map((p) => p.intensity)
   const mean = values.reduce((a, b) => a + b, 0) / values.length
+  // Snapped to tens so the axis reads as a scale rather than as four arbitrary readings.
+  const low = Math.max(0, Math.floor((Math.min(...values) - 20) / 10) * 10)
+  const high = Math.ceil((Math.max(...values) + 20) / 10) * 10
 
   return (
     <div className="h-64">
@@ -108,7 +111,8 @@ function Sparkline({ points }: { points: readonly IntensityPoint[] }) {
             // Not zero-based. The interesting range is 80-260 gCO₂/kWh, and starting at
             // zero would flatten the very variation this project is about into a
             // near-straight line (D-023 — the real swing is 1.46x, not 3x).
-            domain={['dataMin - 20', 'dataMax + 20']}
+            domain={[low, high]}
+            allowDecimals={false}
           />
           <ReferenceLine
             y={mean}

@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Carbon-Aware Compute Scheduler</title>
+    <!-- Inline SVG rather than a binary asset: it keeps the repo free of a checked-in
+         image, and it stops the browser's automatic /favicon.ico request 404ing in the
+         console — noise that reads as a broken page when a console is open on a projector. -->
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>&#127807;</text></svg>"
+    />
     <script>
       // Applied before first paint. Reading the preference inside React would mean one
       // frame of the wrong theme on every load — which on a projector, in a dark room, is

@@ -71,10 +71,7 @@ export function Timeline() {
             hint="The collector has not stored readings for this region yet."
           />
         ) : (
-          <>
-            <Chart points={points} jobs={jobs} />
-            <Legendary jobs={jobs} />
-          </>
+          <Chart points={points} jobs={jobs} />
         )
       ) : null}
     </Panel>
@@ -142,10 +139,36 @@ function Chart({ points, jobs }: { points: readonly IntensityPoint[]; jobs: read
   const chosen = placed.filter((m) => !m.forced)
   const forced = placed.filter((m) => m.forced)
 
+  // Explicit, for the same reason as the forecast view: a Scatter and an Area sharing one
+  // numeric axis make Recharts' `'dataMin - 20'` string domain produce unsorted,
+  // non-round ticks. Markers sit on the curve by construction, so the curve's own extremes
+  // bound both series.
+  const values = curve.map((p) => p.y)
+  const low = Math.max(0, Math.floor((Math.min(...values) - 20) / 10) * 10)
+  const high = Math.ceil((Math.max(...values) + 20) / 10) * 10
+
+  // Ticks every six hours, on the hour, stated explicitly. Left to itself Recharts places
+  // them on the union of every series' x values — which here includes the dispatch
+  // markers, so the axis came out irregular and overlapping ("04:53 PM" printed on top of
+  // "05:53 PM"). A reader of this figure needs to know what time of day the troughs are,
+  // and that requires a regular axis.
+  const SIX_HOURS = 6 * 3600_000
+  const first = curve[0]?.x ?? 0
+  const last = curve[curve.length - 1]?.x ?? 0
+  const ticks: number[] = []
+  for (let t = Math.ceil(first / SIX_HOURS) * SIX_HOURS; t <= last; t += SIX_HOURS) {
+    ticks.push(t)
+  }
+
   return (
+    <>
     <div className="h-96">
       <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+        {/* The curve is the chart's own `data`, not just the Area's. Given only per-series
+            data, Recharts cannot lay out a shared time axis and emitted a single tick for
+            the whole 48 hours — a dispatch timeline whose x axis has one label is not a
+            timeline. The Scatter series still carry their own data. */}
+        <ComposedChart data={curve} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <defs>
             <linearGradient id="timelineFill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--color-moderate)" stopOpacity={0.28} />
@@ -161,10 +184,10 @@ function Chart({ points, jobs }: { points: readonly IntensityPoint[]; jobs: read
             dataKey="x"
             domain={['dataMin', 'dataMax']}
             scale="time"
+            ticks={ticks}
             tickFormatter={(value: number) => clock(new Date(value).toISOString())}
             stroke="var(--color-ink-muted)"
             fontSize={12}
-            minTickGap={48}
           />
           <YAxis
             type="number"
@@ -172,7 +195,8 @@ function Chart({ points, jobs }: { points: readonly IntensityPoint[]; jobs: read
             stroke="var(--color-ink-muted)"
             fontSize={12}
             width={44}
-            domain={['dataMin - 20', 'dataMax + 20']}
+            domain={[low, high]}
+            allowDecimals={false}
           />
           <ZAxis range={[70, 70]} />
 
@@ -188,7 +212,6 @@ function Chart({ points, jobs }: { points: readonly IntensityPoint[]; jobs: read
           <Legend wrapperStyle={{ fontSize: 12 }} />
 
           <Area
-            data={curve}
             dataKey="y"
             name="Measured intensity"
             type="monotone"
@@ -213,6 +236,38 @@ function Chart({ points, jobs }: { points: readonly IntensityPoint[]; jobs: read
         </ComposedChart>
       </ResponsiveContainer>
     </div>
+    <Caption plotted={placed.length} forced={forced.length} total={jobs.length} />
+    </>
+  )
+}
+
+/**
+ * What the picture actually contains, counted from what was actually drawn.
+ *
+ * Derived from `placed` rather than from the job list, because the two differ: jobs
+ * dispatched before the window opened have no marker. The caption previously said
+ * "14 dispatches in this window" over a chart showing seven, which is the kind of caption
+ * that discredits a figure — and would have gone into the thesis.
+ */
+function Caption({
+  plotted,
+  forced,
+  total,
+}: {
+  plotted: number
+  forced: number
+  total: number
+}) {
+  if (plotted === 0) return null
+  const older = total - plotted
+
+  return (
+    <p className="mt-4 text-sm text-[--color-ink-muted]">
+      {plotted} {plotted === 1 ? 'dispatch' : 'dispatches'} shown, {forced} of them forced by
+      the deadline guard. Forced dispatches are the price of never missing a deadline — they
+      are shown, not filtered out.
+      {older > 0 ? ` ${older} more ran before this window opened.` : ''}
+    </p>
   )
 }
 
@@ -255,32 +310,5 @@ function Hint({ active, payload }: { active?: boolean; payload?: HintPayload[] }
         {first.forced ? 'forced by the deadline guard' : 'placed by the solver'}
       </div>
     </div>
-  )
-}
-
-/**
- * The count of forced dispatches, stated in words under the chart.
- *
- * Red triangles in a peak are easy to skim past. The number is the honest summary of what
- * the deadline guarantee cost, and it belongs next to the picture rather than three
- * screens away in the stats view.
- */
-function Legendary({ jobs }: { jobs: readonly Job[] }) {
-  const dispatched = jobs.filter((job) => job.dispatched_at !== null)
-  if (dispatched.length === 0) return null
-
-  const forced = dispatched.filter(
-    (job) =>
-      job.latest_safe_start !== null &&
-      job.dispatched_at !== null &&
-      new Date(job.dispatched_at).getTime() >= new Date(job.latest_safe_start).getTime() - 60_000,
-  ).length
-
-  return (
-    <p className="mt-4 text-sm text-[--color-ink-muted]">
-      {dispatched.length} dispatches in this window, {forced} of them forced by the deadline
-      guard. Forced dispatches are the price of never missing a deadline — they are shown, not
-      filtered out.
-    </p>
   )
 }

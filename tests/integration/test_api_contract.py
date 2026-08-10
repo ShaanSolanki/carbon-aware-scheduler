@@ -240,6 +240,39 @@ class TestTheBodyMatchesTheModel:
         assert body.current is not None
         assert body.current.ts == body.points[-1].ts
 
+    async def test_future_readings_are_excluded(
+        self, session_factory: async_sessionmaker[AsyncSession]
+    ):
+        """The series is observed history, so it stops at `now`.
+
+        Not a hypothetical bound: the UK source publishes forward estimates next to settled
+        readings, so this table genuinely holds future-dated rows. Returning them made the
+        live-signal view draw about sixty hours under a heading reading "last 24 hours,
+        measured, not forecast", and presented the newest forecast row as the current
+        reading. The chart looked completely plausible, which is why only a screenshot
+        caught it.
+        """
+        now = datetime.now(UTC)
+        async with session_factory() as db, db.begin():
+            for offset in (-timedelta(hours=1), timedelta(hours=6)):
+                db.add(
+                    CarbonIntensityRow(
+                        region=REGION,
+                        ts=now + offset,
+                        intensity_gco2_kwh=150.0,
+                        is_estimated=False,
+                        source="test",
+                    )
+                )
+
+        response = await _get(_app(session_factory), "/v1/intensity", region=REGION)
+        body = IntensityResponse.model_validate(response.json())
+
+        assert len(body.points) == 1
+        assert datetime.fromisoformat(body.points[0].ts) <= now
+        assert body.current is not None
+        assert datetime.fromisoformat(body.current.ts) <= now
+
     async def test_a_populated_job_list_validates(
         self, session_factory: async_sessionmaker[AsyncSession]
     ):

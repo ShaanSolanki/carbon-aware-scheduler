@@ -88,6 +88,16 @@ function Chart({ points }: { points: ForecastData['points'] }) {
     band: p.q10 !== null && p.q90 !== null ? ([p.q10, p.q90] as [number, number]) : null,
   }))
 
+  // Computed rather than left to Recharts' `'dataMin - 20'` string form. With an
+  // array-valued dataKey on the same axis as a plain one, that expression produced a
+  // scale whose ticks were neither sorted nor round — the axis read 41.4, 51.0, 96.0,
+  // 41.0 from top to bottom, which is not a scale at all. Taking the extremes across
+  // both the line and the band explicitly is also the only way to guarantee the band is
+  // never clipped by an axis fitted to the line alone.
+  const values = points.flatMap((p) => [p.q50, p.q10, p.q90].filter((v): v is number => v !== null))
+  const low = Math.max(0, Math.floor((Math.min(...values) - 20) / 10) * 10)
+  const high = Math.ceil((Math.max(...values) + 20) / 10) * 10
+
   return (
     <div className="h-80">
       <ResponsiveContainer width="100%" height="100%">
@@ -103,7 +113,8 @@ function Chart({ points }: { points: ForecastData['points'] }) {
             stroke="var(--color-ink-muted)"
             fontSize={12}
             width={44}
-            domain={['dataMin - 20', 'dataMax + 20']}
+            domain={[low, high]}
+            allowDecimals={false}
           />
           <Tooltip
             contentStyle={{

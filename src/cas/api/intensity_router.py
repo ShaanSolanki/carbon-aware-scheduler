@@ -60,7 +60,8 @@ async def read_intensity(
     hours: Annotated[int, Query(ge=1, le=MAX_HOURS)] = DEFAULT_HOURS,
 ) -> Response:
     """Observed intensity over the last `hours`, oldest first."""
-    since = utcnow() - timedelta(hours=hours)
+    now = utcnow()
+    since = now - timedelta(hours=hours)
 
     async with session_scope(factory) as session:
         result = await session.execute(
@@ -72,6 +73,16 @@ async def read_intensity(
             )
             .where(CarbonIntensityRow.region == region)
             .where(CarbonIntensityRow.ts >= since)
+            # **Upper bound, and it is not redundant.** The UK National Grid API publishes
+            # forward estimates alongside settled readings, and a backfill stores whatever
+            # the window contained — so this table routinely holds rows with timestamps in
+            # the future. Without this clause the endpoint returned them, and the live
+            # signal view drew ~60 hours under a heading that says "last 24 hours,
+            # measured, not forecast", with the newest *forecast* row presented as the
+            # current reading. Caught by looking at the first screenshot taken for the
+            # thesis, which is the only thing that would have caught it: the series looked
+            # entirely plausible.
+            .where(CarbonIntensityRow.ts <= now)
             .order_by(CarbonIntensityRow.ts)
         )
         rows = result.all()

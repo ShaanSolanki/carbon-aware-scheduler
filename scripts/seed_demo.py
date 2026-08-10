@@ -161,7 +161,11 @@ def workload(*, start: datetime, hours: int, count: int) -> list[Pending]:
     jobs: list[Pending] = []
 
     for n in range(count):
-        submitted = start + timedelta(minutes=rng.randrange(0, max(1, hours * 60 - 240), 30))
+        # Spread across the whole window, right up to `now`. Stopping short of the end
+        # would mean every job had time to finish before the replay ended, leaving the
+        # deferred-queue view permanently empty — and a real queue always has recent
+        # arrivals still waiting for a cleaner window.
+        submitted = start + timedelta(minutes=rng.randrange(0, max(1, hours * 60), 30))
         duration_s = rng.choice([1800, 3600, 5400, 7200])
         # Slack as a multiple of runtime, spanning "no choice at all" to "a whole day".
         slack_h = rng.choice([0.5, 1.0, 2.0, 4.0, 8.0, 12.0, 18.0])
