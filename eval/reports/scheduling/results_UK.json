@@ -1,0 +1,73 @@
+{
+  "carbon": {
+    "arm": "carbon",
+    "capacity_blocked": 18,
+    "capacity_cores": 313,
+    "capacity_mem_gb": 619,
+    "deadline_violations": 0,
+    "dispatched": 840,
+    "forced_dispatches": 527,
+    "jobs": 840,
+    "mean_slack_consumed_h": 2.795,
+    "never_ran": 0,
+    "region": "UK",
+    "rejected": 0,
+    "slack_consumed_h": 2348.01,
+    "timings": {
+      "mean": 64.9,
+      "p50": 37.7,
+      "p95": 180.5,
+      "ticks": 174
+    },
+    "total_gco2e": 43876.776,
+    "total_kgco2e": 43.8768,
+    "violations_after_timely_release": 0
+  },
+  "comparison": {
+    "avoided_kgco2e": 3.7514,
+    "capacity_blocked": {
+      "carbon": 18,
+      "fcfs": 0
+    },
+    "carbon_kgco2e": 43.8768,
+    "carbon_mean_slack_consumed_h": 2.795,
+    "carbon_reduction": 0.0788,
+    "carbon_violations": 0,
+    "carbon_violations_after_timely_release": 0,
+    "fcfs_kgco2e": 47.6281,
+    "fcfs_mean_slack_consumed_h": 0.0,
+    "fcfs_violations": 0,
+    "forced_dispatches": 527,
+    "jobs": 840,
+    "never_ran": {
+      "carbon": 0,
+      "fcfs": 0
+    },
+    "region": "UK",
+    "rejected": 0,
+    "timings": {
+      "mean": 64.9,
+      "p50": 37.7,
+      "p95": 180.5,
+      "ticks": 174
+    }
+  },
+  "fcfs": {
+    "arm": "fcfs",
+    "capacity_blocked": 0,
+    "capacity_cores": 313,
+    "capacity_mem_gb": 619,
+    "deadline_violations": 0,
+    "dispatched": 840,
+    "forced_dispatches": 0,
+    "jobs": 840,
+    "mean_slack_consumed_h": 0.0,
+    "never_ran": 0,
+    "region": "UK",
+    "rejected": 0,
+    "slack_consumed_h": 0.0,
+    "total_gco2e": 47628.133,
+    "total_kgco2e": 47.6281,
+    "violations_after_timely_release": 0
+  }
+}

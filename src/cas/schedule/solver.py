@@ -50,9 +50,21 @@ from cas.schedule.slots import SlotGrid
 
 log = get_logger(__name__)
 
-#: Objective scaling. Costs are gCO2eq, typically tens to hundreds per job, so a factor of
-#: 1000 keeps three decimal places — far finer than the forecast that produced them.
-SCALE = 1000
+#: Objective scaling. CP-SAT needs integers; costs are gCO2eq.
+#:
+#: **Raised from 1000 after the T6.2 evaluation kept refusing to plan.** The original value
+#: assumed "tens to hundreds of gCO2eq per job", which holds for a multi-hour job on many
+#: cores and is wrong by two orders of magnitude for the short ones: a five-minute CI job on
+#: two cores has a slot-to-slot spread around 0.0126 gCO2eq, against which a rounding error
+#: of 1/1000 is 8% of the whole decision. `assert_scale_is_adequate` refused those models —
+#: correctly, because the plan really would have been chosen by rounding rather than by
+#: carbon — and it did so on realistic input three separate times before the assumption
+#: behind the constant was questioned rather than the check.
+#:
+#: 100_000 resolves spreads down to 1e-3 gCO2eq with the same 1% rounding share. The
+#: headroom is free: the largest plausible term is a few thousand gCO2eq scaled to ~1e8,
+#: and summing that over even a hundred thousand jobs stays eight orders inside int64.
+SCALE = 100_000
 
 #: Resource scaling. Cores and memory are floats in the API (0.5 cores is a legitimate
 #: request) and CP-SAT needs integers. 100 gives hundredth-of-a-core granularity, which is

@@ -66,6 +66,7 @@ submit_cmd.register(app)
 # behind the results chapter.
 eval_app = typer.Typer(name="eval", help="Evaluation experiments (Phase 6).", no_args_is_help=True)
 eval_cmd.register(eval_app)
+eval_cmd.register_replay(eval_app)
 app.add_typer(eval_app, name="eval")
 
 data_app = typer.Typer(
