@@ -14,9 +14,9 @@
     "rejected": 0,
     "slack_consumed_h": 2348.01,
     "timings": {
-      "mean": 64.9,
-      "p50": 37.7,
-      "p95": 180.5,
+      "mean": 64.8,
+      "p50": 42.1,
+      "p95": 152.4,
       "ticks": 174
     },
     "total_gco2e": 43876.776,
@@ -46,9 +46,9 @@
     "region": "UK",
     "rejected": 0,
     "timings": {
-      "mean": 64.9,
-      "p50": 37.7,
-      "p95": 180.5,
+      "mean": 64.8,
+      "p50": 42.1,
+      "p95": 152.4,
       "ticks": 174
     }
   },
@@ -69,5 +69,178 @@
     "total_gco2e": 47628.133,
     "total_kgco2e": 47.6281,
     "violations_after_timely_release": 0
-  }
+  },
+  "robustness": [
+    {
+      "carbon_kgco2e": 43.8768,
+      "carbon_reduction": 0.0788,
+      "case": "error_0pct",
+      "deadline_violations": 0,
+      "forced_dispatches": 527,
+      "violations_after_timely_release": 0
+    },
+    {
+      "carbon_kgco2e": 44.7777,
+      "carbon_reduction": 0.0598,
+      "case": "error_10pct",
+      "deadline_violations": 2,
+      "forced_dispatches": 540,
+      "violations_after_timely_release": 0
+    },
+    {
+      "carbon_kgco2e": 45.1966,
+      "carbon_reduction": 0.0511,
+      "case": "error_25pct",
+      "deadline_violations": 1,
+      "forced_dispatches": 582,
+      "violations_after_timely_release": 0
+    },
+    {
+      "carbon_kgco2e": 45.1422,
+      "carbon_reduction": 0.0522,
+      "case": "error_50pct",
+      "deadline_violations": 0,
+      "forced_dispatches": 672,
+      "violations_after_timely_release": 0
+    },
+    {
+      "carbon_kgco2e": 46.4857,
+      "carbon_reduction": 0.024,
+      "case": "error_100pct",
+      "deadline_violations": 0,
+      "forced_dispatches": 717,
+      "violations_after_timely_release": 0
+    },
+    {
+      "carbon_kgco2e": 54.9259,
+      "carbon_reduction": -0.1532,
+      "case": "inverted",
+      "deadline_violations": 0,
+      "forced_dispatches": 470,
+      "violations_after_timely_release": 0
+    }
+  ],
+  "sensitivity": [
+    {
+      "capacity_blocked": 18,
+      "capacity_cores": 313,
+      "carbon_reduction": 0.0788,
+      "deadline_violations": 0,
+      "dimension": "baseline",
+      "forced_dispatches": 527,
+      "mean_slack_consumed_h": 2.795,
+      "value": "as configured",
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 8,
+      "capacity_cores": 313,
+      "carbon_reduction": 0.0365,
+      "deadline_violations": 3,
+      "dimension": "slack_multiplier",
+      "forced_dispatches": 617,
+      "mean_slack_consumed_h": 0.874,
+      "value": 0.5,
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 47,
+      "capacity_cores": 313,
+      "carbon_reduction": 0.1833,
+      "deadline_violations": 1,
+      "dimension": "slack_multiplier",
+      "forced_dispatches": 387,
+      "mean_slack_consumed_h": 6.803,
+      "value": 2.0,
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 0,
+      "capacity_cores": 470,
+      "carbon_reduction": 0.08,
+      "deadline_violations": 0,
+      "dimension": "capacity_headroom",
+      "forced_dispatches": 532,
+      "mean_slack_consumed_h": 2.765,
+      "value": 1.5,
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 0,
+      "capacity_cores": 939,
+      "carbon_reduction": 0.08,
+      "deadline_violations": 0,
+      "dimension": "capacity_headroom",
+      "forced_dispatches": 532,
+      "mean_slack_consumed_h": 2.765,
+      "value": 3.0,
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 18,
+      "capacity_cores": 313,
+      "carbon_reduction": 0.0788,
+      "deadline_violations": 0,
+      "dimension": "guard_k",
+      "forced_dispatches": 524,
+      "mean_slack_consumed_h": 2.797,
+      "value": 0.75,
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 19,
+      "capacity_cores": 313,
+      "carbon_reduction": 0.0786,
+      "deadline_violations": 0,
+      "dimension": "guard_k",
+      "forced_dispatches": 539,
+      "mean_slack_consumed_h": 2.787,
+      "value": 3.0,
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 24,
+      "capacity_cores": 313,
+      "carbon_reduction": 0.077,
+      "deadline_violations": 1,
+      "dimension": "energy_w_per_core",
+      "forced_dispatches": 525,
+      "mean_slack_consumed_h": 2.802,
+      "value": 7.5,
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 18,
+      "capacity_cores": 313,
+      "carbon_reduction": 0.0802,
+      "deadline_violations": 0,
+      "dimension": "energy_w_per_core",
+      "forced_dispatches": 527,
+      "mean_slack_consumed_h": 2.795,
+      "value": 30.0,
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 12,
+      "capacity_cores": 313,
+      "carbon_reduction": 0.0657,
+      "deadline_violations": 3,
+      "dimension": "slot_minutes",
+      "forced_dispatches": 560,
+      "mean_slack_consumed_h": 2.863,
+      "value": 30,
+      "violations_after_timely_release": 0
+    },
+    {
+      "capacity_blocked": 17,
+      "capacity_cores": 313,
+      "carbon_reduction": 0.073,
+      "deadline_violations": 0,
+      "dimension": "slot_minutes",
+      "forced_dispatches": 491,
+      "mean_slack_consumed_h": 2.625,
+      "value": 120,
+      "violations_after_timely_release": 0
+    }
+  ]
 }
